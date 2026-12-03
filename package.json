@@ -12,7 +12,7 @@
     }
   },
   "bin": {
-    "quantum-pay": "./bin/quantum-pay.js"
+    "quantum-pay": "bin/quantum-pay.js"
   },
   "files": [
     "bin/",
@@ -46,6 +46,6 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Osaka-Research/quantum-pay.git"
+    "url": "git+https://github.com/Osaka-Research/quantum-pay.git"
   }
 }

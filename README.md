@@ -3,7 +3,7 @@
 **Zero-dependency Post-Quantum Micropayment Cryptocurrency (`PQP`) for AI Agents.**
 
 ```bash
-npx -y github:Osaka-Research/quantum-pay demo
+npx quantum-pay demo
 ```
 
 > Requires **Node.js >= 24.0.0** (uses native OpenSSL 3.5+ NIST **ML-DSA / FIPS 204** signatures and **SHA3-256 / FIPS 202** Merkle trees, with **0 external dependencies**).
@@ -12,13 +12,13 @@ npx -y github:Osaka-Research/quantum-pay demo
 
 ```bash
 # Generate an ML-DSA-65 AI agent wallet (pq1... address)
-npx -y github:Osaka-Research/quantum-pay wallet --label planner
+npx quantum-pay wallet --label planner
 
 # Start a local HTTP 402 AI Agent Payment Node
-npx -y github:Osaka-Research/quantum-pay node --port 8402
+npx quantum-pay node --port 8402
 
 # Or install as a dependency
-npm install github:Osaka-Research/quantum-pay
+npm install quantum-pay
 ```
 
 ## Why a Post-Quantum Currency for AI Agents?
@@ -104,7 +104,7 @@ console.log('Merkle proof valid:', verifyMerkleProof(ledger.getMerkleProof(close
 Start the server:
 
 ```bash
-npx -y github:Osaka-Research/quantum-pay node --port 8402
+npx quantum-pay node --port 8402
 ```
 
 | Endpoint | Method | Description |
