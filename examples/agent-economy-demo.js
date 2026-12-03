@@ -16,7 +16,7 @@ function ms(start) {
   return `${(performance.now() - start).toFixed(2)} ms`;
 }
 
-console.log('=== pq-pay: Post-Quantum AI Agent Micropayment Currency (PQP) Demo ===\n');
+console.log('=== quantum-pay: Post-Quantum AI Agent Micropayment Currency (PQP) Demo ===\n');
 
 // 1. Create NIST ML-DSA-65 (FIPS 204) wallets for 3 AI agents
 let t = performance.now();

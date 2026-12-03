@@ -315,7 +315,7 @@ test('HTTP 402 Node Server serves RPC endpoints and enforces ML-DSA payment for 
 
 test('CLI end-to-end workflow: wallet, mine, send, balance, validate', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pq-pay-cli-'));
-  const cli = path.resolve('bin/pq-pay.js');
+  const cli = path.resolve('bin/quantum-pay.js');
   const chainFile = path.join(tmpDir, 'chain.json');
   const runCli = (args) =>
     JSON.parse(execFileSync(process.execPath, [cli, ...args], { encoding: 'utf8' }));

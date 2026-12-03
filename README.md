@@ -1,9 +1,9 @@
-# pq-pay
+# quantum-pay
 
 **Zero-dependency Post-Quantum Micropayment Cryptocurrency (`PQP`) for AI Agents.**
 
 ```bash
-npx -y github:Osaka-Research/pq-pay demo
+npx -y github:Osaka-Research/quantum-pay demo
 ```
 
 > Requires **Node.js >= 24.0.0** (uses native OpenSSL 3.5+ NIST **ML-DSA / FIPS 204** signatures and **SHA3-256 / FIPS 202** Merkle trees, with **0 external dependencies**).
@@ -12,20 +12,20 @@ npx -y github:Osaka-Research/pq-pay demo
 
 ```bash
 # Generate an ML-DSA-65 AI agent wallet (pq1... address)
-npx -y github:Osaka-Research/pq-pay wallet --label planner
+npx -y github:Osaka-Research/quantum-pay wallet --label planner
 
 # Start a local HTTP 402 AI Agent Payment Node
-npx -y github:Osaka-Research/pq-pay node --port 8402
+npx -y github:Osaka-Research/quantum-pay node --port 8402
 
 # Or install as a dependency
-npm install github:Osaka-Research/pq-pay
+npm install github:Osaka-Research/quantum-pay
 ```
 
 ## Why a Post-Quantum Currency for AI Agents?
 
 Classical blockchains rely on ECDSA/Ed25519 signatures (vulnerable to quantum Shor's algorithm) and aren't designed for sub-cent, sub-millisecond machine-to-machine tool payments.
 
-`pq-pay` (`PQP`, `1 PQP = 1,000,000 quarks`) is built specifically for autonomous AI agent economies:
+`quantum-pay` (`PQP`, `1 PQP = 1,000,000 quarks`) is built specifically for autonomous AI agent economies:
 
 1. **Quantum-Safe Agent Wallets (`pq1...`)**
    - Backed by NIST **ML-DSA** (`L1` ML-DSA-44, `L3` ML-DSA-65 default, `L5` ML-DSA-87).
@@ -53,7 +53,7 @@ import {
   formatPQP,
   toQuarks,
   verifyMerkleProof,
-} from 'pq-pay';
+} from 'quantum-pay';
 
 // 1. Create post-quantum ML-DSA-65 wallets
 const planner = AgentWallet.generate({ label: 'planner', level: 'L3' });
@@ -104,7 +104,7 @@ console.log('Merkle proof valid:', verifyMerkleProof(ledger.getMerkleProof(close
 Start the server:
 
 ```bash
-npx -y github:Osaka-Research/pq-pay node --port 8402
+npx -y github:Osaka-Research/quantum-pay node --port 8402
 ```
 
 | Endpoint | Method | Description |
@@ -130,8 +130,8 @@ npx -y github:Osaka-Research/pq-pay node --port 8402
 ## Local Development
 
 ```bash
-git clone https://github.com/Osaka-Research/pq-pay.git
-cd pq-pay
+git clone https://github.com/Osaka-Research/quantum-pay.git
+cd quantum-pay
 npm test
 npm run demo
 ```

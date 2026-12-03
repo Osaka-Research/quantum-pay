@@ -12,17 +12,17 @@ import {
 } from '../src/index.js';
 
 function printHelp() {
-  console.log(`pq-pay — Post-Quantum Micropayment Cryptocurrency CLI for AI Agents (PQP)
+  console.log(`quantum-pay — Post-Quantum Micropayment Cryptocurrency CLI for AI Agents (PQP)
 Crypto: NIST ML-DSA (FIPS 204) + SHA3-256 (FIPS 202) Merkle Settlement Chain
 
 Usage:
-  pq-pay demo
-  pq-pay wallet --label <name> [--level L1|L3|L5] [--out <file.wallet.json>] [--passphrase <pw>]
-  pq-pay mine --chain <chain.json> --miner <pq1...> [--difficulty <n>]
-  pq-pay balance --chain <chain.json> --address <pq1...>
-  pq-pay send --chain <chain.json> --from <wallet.json> --to <pq1...> --amount <pqp> [--fee <quarks>] [--memo <text>] [--passphrase <pw>] [--mine]
-  pq-pay validate --chain <chain.json>
-  pq-pay node [--port 8402] [--chain <chain.json>] [--provider <wallet.json>] [--passphrase <pw>]
+  quantum-pay demo
+  quantum-pay wallet --label <name> [--level L1|L3|L5] [--out <file.wallet.json>] [--passphrase <pw>]
+  quantum-pay mine --chain <chain.json> --miner <pq1...> [--difficulty <n>]
+  quantum-pay balance --chain <chain.json> --address <pq1...>
+  quantum-pay send --chain <chain.json> --from <wallet.json> --to <pq1...> --amount <pqp> [--fee <quarks>] [--memo <text>] [--passphrase <pw>] [--mine]
+  quantum-pay validate --chain <chain.json>
+  quantum-pay node [--port 8402] [--chain <chain.json>] [--provider <wallet.json>] [--passphrase <pw>]
 `);
 }
 
@@ -229,11 +229,11 @@ async function main() {
     }
 
     default:
-      throw new Error(`Unknown command "${cmd}". Run "pq-pay --help" for usage.`);
+      throw new Error(`Unknown command "${cmd}". Run "quantum-pay --help" for usage.`);
   }
 }
 
 main().catch((err) => {
-  console.error(`[pq-pay error] ${err.code ? `${err.code}: ` : ''}${err.message}`);
+  console.error(`[quantum-pay error] ${err.code ? `${err.code}: ` : ''}${err.message}`);
   process.exitCode = 1;
 });
