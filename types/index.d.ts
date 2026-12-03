@@ -164,16 +164,36 @@ export class PaymentChannelPayer {
   issueVoucher(params: { amount: number; tool?: string; callRef?: unknown }): ChannelVoucher;
 }
 
+export interface PaymentChannelPayeeState {
+  channelId: string;
+  lastSeq: number;
+  lastCumulative: number;
+  latestVoucher: ChannelVoucher | null;
+}
+
 export class PaymentChannelPayee {
   lastSeq: number;
   lastCumulative: number;
   latestVoucher: ChannelVoucher | null;
 
   constructor(params: { channel: Record<string, unknown>; payeeWallet: AgentWallet });
+  validateVoucher(
+    voucher: ChannelVoucher,
+    requiredDelta?: number,
+  ): { paidDelta: number; cumulativeAmount: number; seq: number; remaining: number };
+  commitVoucher(
+    voucher: ChannelVoucher,
+    requiredDelta?: number,
+  ): { paidDelta: number; cumulativeAmount: number; seq: number; remaining: number };
   acceptVoucher(
     voucher: ChannelVoucher,
     requiredDelta?: number,
   ): { paidDelta: number; cumulativeAmount: number; seq: number; remaining: number };
+  exportState(): PaymentChannelPayeeState;
+  static fromState(
+    state: PaymentChannelPayeeState,
+    params: { channel: Record<string, unknown>; payeeWallet: AgentWallet },
+  ): PaymentChannelPayee;
   buildSettlementTx(params: { nonce: number; fee?: number }): SignedTransaction;
 }
 
@@ -183,4 +203,7 @@ export function createNodeServer(params: {
   ledger: PQLedger;
   providerWallet?: AgentWallet | null;
   tools?: Record<string, { priceQuarks: number; handler: (args: any) => any }>;
+  adminToken?: string | null;
+  allowCustomMinerAddress?: boolean;
+  statePath?: string | null;
 }): http.Server;

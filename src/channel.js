@@ -67,8 +67,9 @@ export class PaymentChannelPayer {
 
 /**
  * Off-chain payment channel verifier used by a tool-provider AI agent.
- * Verifies ML-DSA vouchers locally (~1ms) and keeps the highest-value voucher
- * ready for single-tx on-chain settlement.
+ * Verifies ML-DSA vouchers locally (~1ms), supports two-phase validate/commit
+ * so failed tool invocations don't burn payments, and exports durable state
+ * to prevent replay across server restarts.
  */
 export class PaymentChannelPayee {
   /**
@@ -89,14 +90,15 @@ export class PaymentChannelPayee {
   }
 
   /**
-   * Accept and verify a new off-chain ML-DSA voucher.
-   * Ensures strictly increasing sequence number and >= required incremental payment.
+   * Validate an off-chain ML-DSA voucher WITHOUT mutating receiver state.
+   * Use with `commitVoucher` when executing fallible operations so failed calls
+   * do not consume the caller's voucher.
    *
    * @param {object} voucher
    * @param {number} [requiredDelta=1]
    * @returns {{ paidDelta: number, cumulativeAmount: number, seq: number, remaining: number }}
    */
-  acceptVoucher(voucher, requiredDelta = 1) {
+  validateVoucher(voucher, requiredDelta = 1) {
     assertQuarks(requiredDelta, { label: 'requiredDelta' });
     verifyChannelVoucher(voucher, this.channel);
 
@@ -114,16 +116,70 @@ export class PaymentChannelPayee {
       );
     }
 
-    this.lastSeq = voucher.seq;
-    this.lastCumulative = voucher.cumulativeAmount;
-    this.latestVoucher = voucher;
-
     return {
       paidDelta: delta,
-      cumulativeAmount: this.lastCumulative,
-      seq: this.lastSeq,
-      remaining: this.channel.deposit - this.lastCumulative,
+      cumulativeAmount: voucher.cumulativeAmount,
+      seq: voucher.seq,
+      remaining: this.channel.deposit - voucher.cumulativeAmount,
     };
+  }
+
+  /**
+   * Commit a validated voucher into receiver state (advancing seq & cumulative total).
+   *
+   * @param {object} voucher
+   * @param {number} [requiredDelta=1]
+   * @returns {{ paidDelta: number, cumulativeAmount: number, seq: number, remaining: number }}
+   */
+  commitVoucher(voucher, requiredDelta = 1) {
+    const receipt = this.validateVoucher(voucher, requiredDelta);
+    this.lastSeq = voucher.seq;
+    this.lastCumulative = voucher.cumulativeAmount;
+    this.latestVoucher = structuredClone(voucher);
+    return receipt;
+  }
+
+  /**
+   * Validate and immediately commit a new off-chain ML-DSA voucher.
+   *
+   * @param {object} voucher
+   * @param {number} [requiredDelta=1]
+   * @returns {{ paidDelta: number, cumulativeAmount: number, seq: number, remaining: number }}
+   */
+  acceptVoucher(voucher, requiredDelta = 1) {
+    return this.commitVoucher(voucher, requiredDelta);
+  }
+
+  /**
+   * Export receiver state for durable persistence across restarts.
+   *
+   * @returns {{ channelId: string, lastSeq: number, lastCumulative: number, latestVoucher: object | null }}
+   */
+  exportState() {
+    return {
+      channelId: this.channel.channelId,
+      lastSeq: this.lastSeq,
+      lastCumulative: this.lastCumulative,
+      latestVoucher: this.latestVoucher ? structuredClone(this.latestVoucher) : null,
+    };
+  }
+
+  /**
+   * Restore a PaymentChannelPayee from persisted state, re-verifying the stored latestVoucher.
+   *
+   * @param {{ channelId: string, lastSeq: number, lastCumulative: number, latestVoucher: object | null }} state
+   * @param {{ channel: object, payeeWallet: import('./wallet.js').AgentWallet }} params
+   * @returns {PaymentChannelPayee}
+   */
+  static fromState(state, { channel, payeeWallet }) {
+    const payee = new PaymentChannelPayee({ channel, payeeWallet });
+    if (state?.latestVoucher) {
+      verifyChannelVoucher(state.latestVoucher, channel);
+      payee.lastSeq = state.latestVoucher.seq;
+      payee.lastCumulative = state.latestVoucher.cumulativeAmount;
+      payee.latestVoucher = structuredClone(state.latestVoucher);
+    }
+    return payee;
   }
 
   /**

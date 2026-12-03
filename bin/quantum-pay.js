@@ -17,12 +17,12 @@ Crypto: NIST ML-DSA (FIPS 204) + SHA3-256 (FIPS 202) Merkle Settlement Chain
 
 Usage:
   quantum-pay demo
-  quantum-pay wallet --label <name> [--level L1|L3|L5] [--out <file.wallet.json>] [--passphrase <pw>]
+  quantum-pay wallet --label <name> --passphrase <pw> [--level L1|L3|L5] [--out <file.wallet.json>] [--insecure-plaintext]
   quantum-pay mine --chain <chain.json> --miner <pq1...> [--difficulty <n>]
   quantum-pay balance --chain <chain.json> --address <pq1...>
   quantum-pay send --chain <chain.json> --from <wallet.json> --to <pq1...> --amount <pqp> [--fee <quarks>] [--memo <text>] [--passphrase <pw>] [--mine]
   quantum-pay validate --chain <chain.json>
-  quantum-pay node [--port 8402] [--chain <chain.json>] [--provider <wallet.json>] [--passphrase <pw>]
+  quantum-pay node [--port 8402] [--chain <chain.json>] [--state <node-state.json>] [--provider <wallet.json>] [--passphrase <pw>] [--admin-token <token>]
 `);
 }
 
@@ -55,9 +55,14 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
-function writeJson(filePath, data) {
-  fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+function writeJson(filePath, data, { mode } = {}) {
+  const resolved = path.resolve(filePath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  const options = mode !== undefined ? { encoding: 'utf8', mode } : { encoding: 'utf8' };
+  fs.writeFileSync(resolved, `${JSON.stringify(data, null, 2)}\n`, options);
+  if (mode !== undefined) {
+    fs.chmodSync(resolved, mode);
+  }
 }
 
 function loadOrCreateLedger(chainPath, difficulty = 2) {
@@ -75,7 +80,10 @@ async function main() {
   }
 
   const flags = parseFlags(rest);
-  const passphrase = typeof flags.passphrase === 'string' ? flags.passphrase : undefined;
+  const passphrase =
+    typeof flags.passphrase === 'string'
+      ? flags.passphrase
+      : process.env.QUANTUM_PAY_PASSPHRASE || undefined;
 
   switch (cmd) {
     case 'demo': {
@@ -86,9 +94,16 @@ async function main() {
     case 'wallet': {
       const label = typeof flags.label === 'string' ? flags.label : 'agent';
       const level = typeof flags.level === 'string' ? flags.level : 'L3';
+      const allowPlaintext = Boolean(flags['insecure-plaintext']);
+      if (!passphrase && !allowPlaintext) {
+        throw new Error(
+          'Refusing to write an unencrypted wallet by default. Pass --passphrase <pw> (or set QUANTUM_PAY_PASSPHRASE), or explicitly opt in with --insecure-plaintext.',
+        );
+      }
+
       const wallet = AgentWallet.generate({ label, level });
       const outPath = typeof flags.out === 'string' ? flags.out : `${label}.wallet.json`;
-      writeJson(outPath, wallet.exportJSON({ passphrase }));
+      writeJson(outPath, wallet.exportJSON({ passphrase }), { mode: 0o600 });
       console.log(
         JSON.stringify(
           {
@@ -97,6 +112,7 @@ async function main() {
             level: wallet.level,
             algorithm: wallet.algorithm,
             walletFile: outPath,
+            fileMode: '0600',
             encryptedAtRest: Boolean(passphrase),
           },
           null,
@@ -210,8 +226,23 @@ async function main() {
         typeof flags.provider === 'string'
           ? AgentWallet.fromJSON(readJson(flags.provider), { passphrase })
           : AgentWallet.generate({ label: 'node-provider' });
+      const adminToken =
+        typeof flags['admin-token'] === 'string'
+          ? flags['admin-token']
+          : process.env.QUANTUM_PAY_ADMIN_TOKEN || null;
+      const statePath =
+        typeof flags.state === 'string'
+          ? flags.state
+          : typeof flags.chain === 'string'
+            ? `${flags.chain}.node-state.json`
+            : null;
 
-      const server = createNodeServer({ ledger, providerWallet });
+      const server = createNodeServer({
+        ledger,
+        providerWallet,
+        adminToken,
+        statePath,
+      });
       server.listen(port, '127.0.0.1', () => {
         console.log(
           JSON.stringify(
@@ -219,6 +250,8 @@ async function main() {
               listening: `http://127.0.0.1:${port}`,
               providerAddress: providerWallet.address,
               height: ledger.getHeight(),
+              miningEnabled: Boolean(adminToken),
+              statePath,
             },
             null,
             2,

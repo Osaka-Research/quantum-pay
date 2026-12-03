@@ -330,13 +330,19 @@ export class PQLedger {
         let paidToPayee = 0;
 
         if (voucher) {
-          if (tx.from !== channel.payee && tx.from !== channel.payer) {
-            throw new LedgerError('UNAUTHORIZED_CLOSE', 'Only channel participants may close');
+          // Unidirectional channel security: ONLY the payee may settle with a voucher.
+          // Allowing the payer to submit a voucher would let them settle with an older,
+          // lower-value voucher and short-change the payee.
+          if (tx.from !== channel.payee) {
+            throw new LedgerError(
+              'UNAUTHORIZED_CLOSE',
+              'Only channel payee may close a channel with a signed voucher',
+            );
           }
           verifyChannelVoucher(voucher, channel);
           paidToPayee = voucher.cumulativeAmount;
         } else {
-          // Timeout close with 0 spent (only payer after expiry)
+          // Timeout refund with 0 spent (only payer after expiresAtBlock)
           if (tx.from !== channel.payer) {
             throw new LedgerError('VOUCHER_REQUIRED', 'Payee must supply a signed voucher to close');
           }

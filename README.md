@@ -11,11 +11,11 @@ npx quantum-pay demo
 ### Quick Install & Direct CLI
 
 ```bash
-# Generate an ML-DSA-65 AI agent wallet (pq1... address)
-npx quantum-pay wallet --label planner
+# Generate an encrypted ML-DSA-65 AI agent wallet (0600 permissions, pq1... address)
+npx quantum-pay wallet --label planner --passphrase "your-secret-passphrase"
 
-# Start a local HTTP 402 AI Agent Payment Node
-npx quantum-pay node --port 8402
+# Start a local HTTP 402 AI Agent Payment Node (persisted voucher/tx state)
+npx quantum-pay node --port 8402 --state ./node-state.json
 
 # Or install as a dependency
 npm install quantum-pay
@@ -114,8 +114,8 @@ npx quantum-pay node --port 8402
 | `/blocks` / `/blocks/:index` | `GET` | Inspect mined blocks |
 | `/proof/:txId` | `GET` | SHA3-256 Merkle inclusion proof for a mined transaction |
 | `/tx` | `POST` | Submit an ML-DSA signed transaction to mempool |
-| `/mine` | `POST` | Mine mempool transactions (`{ "minerAddress": "pq1..." }`) |
-| `/tool/execute` | `POST` | HTTP 402 paywalled AI tool endpoint (`X-PQ-Payment` header) |
+| `/mine` | `POST` | Admin-only block mining (disabled unless `--admin-token` is set; requires `Authorization: Bearer <token>`) |
+| `/tool/execute` | `POST` | HTTP 402 paywalled AI tool endpoint (`X-PQ-Payment`: instant channel voucher or confirmed on-chain `transfer` tx) |
 
 ## Cryptographic Specification
 

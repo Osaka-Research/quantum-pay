@@ -20,11 +20,22 @@ import {
   verifyMerkleProof,
 } from '../src/index.js';
 
+function b64urlJson(obj) {
+  return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+}
+
 test('AgentWallet generates valid checksummed pq1 addresses across L1, L3, L5 and encrypts at rest', () => {
   for (const level of ['L1', 'L3', 'L5']) {
     const w = AgentWallet.generate({ label: `agent-${level}`, level });
     assert.equal(isValidAddress(w.address), true);
-    assert.equal(isValidAddress(`${w.address.slice(0, -1)}0` === w.address ? `${w.address.slice(0, -1)}1` : `${w.address.slice(0, -1)}0`), false);
+    assert.equal(
+      isValidAddress(
+        `${w.address.slice(0, -1)}0` === w.address
+          ? `${w.address.slice(0, -1)}1`
+          : `${w.address.slice(0, -1)}0`,
+      ),
+      false,
+    );
 
     const enc = w.exportJSON({ passphrase: 'quantum-passphrase' });
     assert.equal(enc.v, 'pq-pay/wallet-enc-v1');
@@ -118,7 +129,6 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
   const ledger = new PQLedger({ difficulty: 1 });
   ledger.mineBlock(buyer.address);
 
-  // HTLC escrow claimed by worker with secret preimage
   const secret = 'agent-proof-preimage';
   const lock1 = createSignedTx({
     wallet: buyer,
@@ -136,7 +146,6 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
   ledger.submitTransaction(lock1);
   ledger.mineBlock(buyer.address);
 
-  // Wrong preimage rejected
   const badClaim = createSignedTx({
     wallet: worker,
     type: TX_TYPES.ESCROW_RELEASE,
@@ -149,7 +158,6 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
     (err) => err instanceof LedgerError && err.code === 'INVALID_PREIMAGE',
   );
 
-  // Correct preimage succeeds
   const goodClaim = createSignedTx({
     wallet: worker,
     type: TX_TYPES.ESCROW_RELEASE,
@@ -161,7 +169,6 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
   ledger.mineBlock(buyer.address);
   assert.equal(ledger.getBalance(worker.address), toQuarks(3));
 
-  // Expired escrow refunded back to buyer
   const lock2 = createSignedTx({
     wallet: buyer,
     type: TX_TYPES.ESCROW_LOCK,
@@ -172,9 +179,8 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
     data: { expiresAtBlock: ledger.getHeight() + 3 },
   });
   ledger.submitTransaction(lock2);
-  ledger.mineBlock(buyer.address); // next block is expiresAtBlock - 1
+  ledger.mineBlock(buyer.address);
 
-  // Early refund fails
   const earlyRefund = createSignedTx({
     wallet: buyer,
     type: TX_TYPES.ESCROW_REFUND,
@@ -187,13 +193,13 @@ test('Conditional Task Escrow supports HTLC preimage claim, payer approval, and 
     (err) => err instanceof LedgerError && err.code === 'ESCROW_NOT_EXPIRED',
   );
 
-  ledger.mineBlock(buyer.address); // advance to expiresAtBlock
+  ledger.mineBlock(buyer.address);
   ledger.submitTransaction(earlyRefund);
   ledger.mineBlock(buyer.address);
   assert.equal(ledger.escrows.get(lock2.txId).status, 'refunded');
 });
 
-test('Off-chain PaymentChannel streams ML-DSA vouchers and settles net balance in 1 on-chain tx', () => {
+test('Off-chain PaymentChannel prevents payer from closing with an old lower-value voucher', () => {
   const payer = AgentWallet.generate({ label: 'payer' });
   const provider = AgentWallet.generate({ label: 'provider' });
   const ledger = new PQLedger({ difficulty: 1 });
@@ -226,15 +232,27 @@ test('Off-chain PaymentChannel streams ML-DSA vouchers and settles net balance i
   const v2 = client.issueVoucher({ amount: toQuarks(0.25), tool: 'ai.summarize' });
 
   receiver.acceptVoucher(v1, toQuarks(0.1));
-  // Replaying v1 rejected
   assert.throws(
     () => receiver.acceptVoucher(v1, toQuarks(0.1)),
     (err) => err instanceof LedgerError && err.code === 'STALE_VOUCHER',
   );
-
   const acc2 = receiver.acceptVoucher(v2, toQuarks(0.25));
   assert.equal(acc2.cumulativeAmount, toQuarks(0.35));
 
+  // SECURITY: Payer must NOT be allowed to settle on-chain with old voucher v1 to short-change payee!
+  const cheatingCloseTx = createSignedTx({
+    wallet: payer,
+    type: TX_TYPES.CHANNEL_CLOSE,
+    nonce: 1,
+    fee: 0,
+    data: { channelId: openTx.txId, voucher: v1 },
+  });
+  assert.throws(
+    () => ledger.submitTransaction(cheatingCloseTx),
+    (err) => err instanceof LedgerError && err.code === 'UNAUTHORIZED_CLOSE',
+  );
+
+  // Legitimate payee settlement with latest voucher v2 succeeds
   const settleTx = receiver.buildSettlementTx({ nonce: 0, fee: 0 });
   ledger.submitTransaction(settleTx);
   ledger.mineBlock(payer.address);
@@ -245,9 +263,13 @@ test('Off-chain PaymentChannel streams ML-DSA vouchers and settles net balance i
   assert.equal(ledger.validateChain().valid, true);
 });
 
-test('HTTP 402 Node Server serves RPC endpoints and enforces ML-DSA payment for AI tools', async () => {
+test('HTTP Node enforces mining auth, confirmed transfer-only paywall, restart replay protection, and handler rollback', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quantum-pay-node-'));
+  const statePath = path.join(tmpDir, 'node-state.json');
+
   const payer = AgentWallet.generate({ label: 'http-payer' });
   const provider = AgentWallet.generate({ label: 'http-provider' });
+  const attacker = AgentWallet.generate({ label: 'attacker' });
   const ledger = new PQLedger({ difficulty: 1 });
   ledger.mineBlock(payer.address);
 
@@ -264,63 +286,226 @@ test('HTTP 402 Node Server serves RPC endpoints and enforces ML-DSA payment for 
   ledger.submitTransaction(openTx);
   ledger.mineBlock(payer.address);
 
-  const server = createNodeServer({ ledger, providerWallet: provider });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  const base = `http://127.0.0.1:${port}`;
+  let shouldFail = true;
+  const startServer = async (opts = {}) => {
+    const srv = createNodeServer({
+      ledger,
+      providerWallet: provider,
+      statePath,
+      tools: {
+        'flaky.tool': {
+          priceQuarks: 2_000,
+          handler: () => {
+            if (shouldFail) throw new Error('upstream timeout');
+            return { ok: 'recovered' };
+          },
+        },
+      },
+      ...opts,
+    });
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    return { srv, base: `http://127.0.0.1:${srv.address().port}` };
+  };
 
   try {
-    const statusRes = await fetch(`${base}/status`);
-    assert.equal(statusRes.status, 200);
-    const status = await statusRes.json();
-    assert.equal(status.currency, 'PQP');
-    assert.equal(status.height, 2);
+    // --- 1. POST /mine disabled without adminToken ---
+    let { srv, base } = await startServer();
+    try {
+      const disabledMine = await fetch(`${base}/mine`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ minerAddress: attacker.address }),
+      });
+      assert.equal(disabledMine.status, 403);
+      assert.equal((await disabledMine.json()).error, 'MINING_DISABLED');
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
 
-    // 1. Unpaid tool call gets HTTP 402 Payment Required quote
-    const unpaidRes = await fetch(`${base}/tool/execute`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'Post quantum agents rock' } }),
-    });
-    assert.equal(unpaidRes.status, 402);
-    const quote = await unpaidRes.json();
-    assert.equal(quote.error, 'PAYMENT_REQUIRED');
-    assert.equal(quote.payTo, provider.address);
+    // --- 2. POST /mine requires valid Bearer adminToken & forbids arbitrary minerAddress ---
+    ({ srv, base } = await startServer({ adminToken: 'super-secret-admin-token' }));
+    try {
+      const unauthMine = await fetch(`${base}/mine`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(unauthMine.status, 401);
 
-    // 2. Paid tool call with off-chain ML-DSA channel voucher succeeds immediately
-    const chClient = new PaymentChannelPayer({
-      channelId: openTx.txId,
-      payerWallet: payer,
-      payeeAddress: provider.address,
-      deposit: toQuarks(1),
-    });
-    const voucher = chClient.issueVoucher({ amount: quote.priceQuarks, tool: 'ai.summarize' });
-    const paidRes = await fetch(`${base}/tool/execute`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-pq-payment': Buffer.from(JSON.stringify(voucher), 'utf8').toString('base64url'),
-      },
-      body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'Post quantum agents rock' } }),
-    });
-    assert.equal(paidRes.status, 200);
-    const paidBody = await paidRes.json();
-    assert.equal(paidBody.ok, true);
-    assert.equal(paidBody.receipt.mode, 'channel_voucher');
-    assert.equal(paidBody.receipt.paidDelta, quote.priceQuarks);
+      const customMinerMine = await fetch(`${base}/mine`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer super-secret-admin-token',
+        },
+        body: JSON.stringify({ minerAddress: attacker.address }),
+      });
+      assert.equal(customMinerMine.status, 403);
+      assert.equal((await customMinerMine.json()).error, 'CUSTOM_MINER_FORBIDDEN');
+
+      const authedMine = await fetch(`${base}/mine`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer super-secret-admin-token',
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(authedMine.status, 201);
+
+      // --- 3. Paywall rejects non-transfer tx (escrow_lock) AND unconfirmed mempool transfer ---
+      const escrowTx = createSignedTx({
+        wallet: payer,
+        type: TX_TYPES.ESCROW_LOCK,
+        nonce: ledger.getPendingNonce(payer.address),
+        fee: 0,
+        to: provider.address,
+        amount: toQuarks(0.5),
+        data: { expiresAtBlock: ledger.getHeight() + 10 },
+      });
+      const escrowAttempt = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(escrowTx),
+        },
+        body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'hello' } }),
+      });
+      assert.equal(escrowAttempt.status, 400);
+      assert.equal((await escrowAttempt.json()).error, 'INVALID_PAYMENT_TYPE');
+
+      // Unconfirmed transfer (only submitted to mempool, NOT mined yet) -> 402 PAYMENT_UNCONFIRMED
+      const payTx = createSignedTx({
+        wallet: payer,
+        type: TX_TYPES.TRANSFER,
+        nonce: ledger.getPendingNonce(payer.address),
+        fee: 0,
+        to: provider.address,
+        amount: 5_000,
+      });
+      ledger.submitTransaction(payTx);
+      const unconfirmedAttempt = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(payTx),
+        },
+        body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'hello' } }),
+      });
+      assert.equal(unconfirmedAttempt.status, 402);
+      assert.equal((await unconfirmedAttempt.json()).error, 'PAYMENT_UNCONFIRMED');
+
+      // Once mined on-chain, confirmed transfer works ONCE and cannot be reused
+      ledger.mineBlock(provider.address);
+      const confirmedOk = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(payTx),
+        },
+        body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'hello' } }),
+      });
+      assert.equal(confirmedOk.status, 200);
+
+      const reuseConfirmed = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(payTx),
+        },
+        body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'hello again' } }),
+      });
+      assert.equal(reuseConfirmed.status, 400);
+      assert.equal((await reuseConfirmed.json()).error, 'PAYMENT_ALREADY_USED');
+
+      // --- 4. Failed tool handler does NOT consume voucher; caller can retry with same voucher ---
+      const chClient = new PaymentChannelPayer({
+        channelId: openTx.txId,
+        payerWallet: payer,
+        payeeAddress: provider.address,
+        deposit: toQuarks(1),
+      });
+      const v1 = chClient.issueVoucher({ amount: 2_000, tool: 'flaky.tool' });
+
+      const failedRes = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(v1),
+        },
+        body: JSON.stringify({ tool: 'flaky.tool', args: {} }),
+      });
+      assert.equal(failedRes.status, 500);
+      const failedBody = await failedRes.json();
+      assert.equal(failedBody.paymentConsumed, false);
+
+      // Retry with the exact same voucher v1 succeeds once handler recovers!
+      shouldFail = false;
+      const retryRes = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(v1),
+        },
+        body: JSON.stringify({ tool: 'flaky.tool', args: {} }),
+      });
+      assert.equal(retryRes.status, 200);
+      assert.equal((await retryRes.json()).ok, true);
+
+      // Verify state file permissions are 0600
+      assert.equal(fs.statSync(statePath).mode & 0o777, 0o600);
+
+      // Close first server to simulate full restart
+      await new Promise((r) => srv.close(r));
+
+      // --- 5. After server restart, replaying v1 OR payTx is STILL rejected! ---
+      ({ srv, base } = await startServer({ adminToken: 'super-secret-admin-token' }));
+      const replayAfterRestart = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(v1),
+        },
+        body: JSON.stringify({ tool: 'flaky.tool', args: {} }),
+      });
+      assert.equal(replayAfterRestart.status, 400);
+      assert.equal((await replayAfterRestart.json()).error, 'STALE_VOUCHER');
+
+      const replayTxAfterRestart = await fetch(`${base}/tool/execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-pq-payment': b64urlJson(payTx),
+        },
+        body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'replay' } }),
+      });
+      assert.equal(replayTxAfterRestart.status, 400);
+      assert.equal((await replayTxAfterRestart.json()).error, 'PAYMENT_ALREADY_USED');
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('CLI end-to-end workflow: wallet, mine, send, balance, validate', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pq-pay-cli-'));
+test('CLI enforces passphrase-encrypted wallets by default with 0600 permissions', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quantum-pay-cli-'));
   const cli = path.resolve('bin/quantum-pay.js');
   const chainFile = path.join(tmpDir, 'chain.json');
   const runCli = (args) =>
     JSON.parse(execFileSync(process.execPath, [cli, ...args], { encoding: 'utf8' }));
 
   try {
+    // Refuses to create unencrypted wallet without --passphrase or --insecure-plaintext
+    assert.throws(() =>
+      execFileSync(
+        process.execPath,
+        [cli, 'wallet', '--label', 'unsafe', '--out', path.join(tmpDir, 'unsafe.wallet.json')],
+        { encoding: 'utf8', stdio: 'pipe' },
+      ),
+    );
+
     const w1 = runCli([
       'wallet',
       '--label',
@@ -330,7 +515,19 @@ test('CLI end-to-end workflow: wallet, mine, send, balance, validate', () => {
       '--passphrase',
       'secret',
     ]);
-    const w2 = runCli(['wallet', '--label', 'bob', '--out', path.join(tmpDir, 'bob.wallet.json')]);
+    assert.equal(w1.encryptedAtRest, true);
+    assert.equal(fs.statSync(w1.walletFile).mode & 0o777, 0o600);
+
+    const w2 = runCli([
+      'wallet',
+      '--label',
+      'bob',
+      '--out',
+      path.join(tmpDir, 'bob.wallet.json'),
+      '--insecure-plaintext',
+    ]);
+    assert.equal(w2.encryptedAtRest, false);
+    assert.equal(fs.statSync(w2.walletFile).mode & 0o777, 0o600);
 
     runCli(['mine', '--chain', chainFile, '--miner', w1.address, '--difficulty', '1']);
     runCli([
