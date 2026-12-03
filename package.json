@@ -1,0 +1,51 @@
+{
+  "name": "pq-pay",
+  "version": "1.0.0",
+  "description": "Zero-dependency post-quantum micropayment cryptocurrency for AI agents — ML-DSA (FIPS 204) wallets, SHA3-256 Merkle settlement chain, conditional task escrows, instant off-chain payment channels, and HTTP 402 agent paywall node.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "bin": {
+    "pq-pay": "./bin/pq-pay.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "types/",
+    "examples/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node examples/agent-economy-demo.js"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "keywords": [
+    "post-quantum",
+    "cryptocurrency",
+    "blockchain",
+    "ml-dsa",
+    "dilithium",
+    "sha3",
+    "ai-agents",
+    "micropayments",
+    "payment-channels",
+    "x402",
+    "zero-dependency"
+  ],
+  "author": "Osaka Research",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Osaka-Research/pq-pay.git"
+  }
+}

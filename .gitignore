@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+*.log
+*.wallet.json
+chain-data.json
