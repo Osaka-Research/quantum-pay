@@ -166,3 +166,124 @@ export function verifySignedTx(tx) {
   }
   return true;
 }
+
+/**
+ * Create a payer-signed redemption claim (`pq-pay/tx-claim-v1`) proving that the
+ * caller controls the paying wallet of a confirmed on-chain transfer and binding
+ * the payment to a specific payee, tool name, canonical arguments hash, and optional invoiceId.
+ *
+ * @param {object} params
+ * @param {import('./wallet.js').AgentWallet} params.wallet
+ * @param {string} params.txId
+ * @param {string} params.payee
+ * @param {string} params.tool
+ * @param {unknown} [params.args={}]
+ * @param {string | null} [params.invoiceId=null]
+ * @returns {object}
+ */
+export function createTxPaymentClaim({
+  wallet,
+  txId,
+  payee,
+  tool,
+  args = {},
+  invoiceId = null,
+}) {
+  if (typeof txId !== 'string' || txId.length === 0) {
+    throw new LedgerError('INVALID_TX', 'txId must be a non-empty string');
+  }
+  if (!isValidAddress(payee)) {
+    throw new LedgerError('INVALID_ADDRESS', `Invalid payee address: ${payee}`);
+  }
+  if (typeof tool !== 'string' || tool.length === 0) {
+    throw new LedgerError('INVALID_TOOL', 'tool must be a non-empty string');
+  }
+  const unsigned = {
+    v: 'pq-pay/tx-claim-v1',
+    txId,
+    payer: wallet.address,
+    payee,
+    tool,
+    argsHash: sha3Hex(canonicalBytes(args)),
+    invoiceId,
+    timestamp: new Date().toISOString(),
+  };
+  const signature = wallet.sign(canonicalBytes(unsigned));
+  return { ...unsigned, signature };
+}
+
+/**
+ * Verify a payer-signed redemption claim against a confirmed on-chain `transfer` transaction
+ * and the exact HTTP tool invocation request.
+ *
+ * @param {object} params
+ * @param {object} params.claim
+ * @param {object} params.confirmedTx
+ * @param {string} params.expectedPayee
+ * @param {string} params.expectedTool
+ * @param {unknown} params.expectedArgs
+ * @param {number} [params.maxAgeMs=300000]
+ * @param {number} [params.nowMs]
+ * @returns {boolean}
+ */
+export function verifyTxPaymentClaim({
+  claim,
+  confirmedTx,
+  expectedPayee,
+  expectedTool,
+  expectedArgs,
+  maxAgeMs = 5 * 60 * 1000,
+  nowMs = Date.now(),
+}) {
+  if (!claim || claim.v !== 'pq-pay/tx-claim-v1') {
+    throw new LedgerError('INVALID_CLAIM', 'Expected a payer-signed pq-pay/tx-claim-v1 payload');
+  }
+  if (claim.txId !== confirmedTx.txId) {
+    throw new LedgerError('TXID_MISMATCH', 'Claim txId does not match confirmed transaction');
+  }
+  if (claim.payer !== confirmedTx.from) {
+    throw new LedgerError(
+      'PAYER_MISMATCH',
+      `Claim payer ${claim.payer} does not match transfer sender ${confirmedTx.from}`,
+    );
+  }
+  if (claim.payee !== expectedPayee) {
+    throw new LedgerError(
+      'PAYEE_MISMATCH',
+      `Claim payee ${claim.payee} does not match provider ${expectedPayee}`,
+    );
+  }
+  if (claim.tool !== expectedTool) {
+    throw new LedgerError(
+      'CLAIM_TOOL_MISMATCH',
+      `Claim tool "${claim.tool}" does not match requested tool "${expectedTool}"`,
+    );
+  }
+  const expectedArgsHash = sha3Hex(canonicalBytes(expectedArgs ?? {}));
+  if (claim.argsHash !== expectedArgsHash) {
+    throw new LedgerError(
+      'CLAIM_ARGS_MISMATCH',
+      'Claim argsHash does not match requested tool arguments',
+    );
+  }
+
+  const ts = Date.parse(claim.timestamp);
+  if (!Number.isFinite(ts) || Math.abs(nowMs - ts) > maxAgeMs) {
+    throw new LedgerError('CLAIM_EXPIRED', 'Payment claim timestamp is outside allowed window');
+  }
+
+  const { signature, ...unsigned } = claim;
+  const sigOk = verifyMlDsa({
+    level: confirmedTx.level,
+    publicKey: confirmedTx.publicKey,
+    data: canonicalBytes(unsigned),
+    signature,
+  });
+  if (!sigOk) {
+    throw new LedgerError(
+      'INVALID_SIGNATURE',
+      'Payment claim ML-DSA signature does not match paying wallet',
+    );
+  }
+  return true;
+}

@@ -114,8 +114,8 @@ npx quantum-pay node --port 8402
 | `/blocks` / `/blocks/:index` | `GET` | Inspect mined blocks |
 | `/proof/:txId` | `GET` | SHA3-256 Merkle inclusion proof for a mined transaction |
 | `/tx` | `POST` | Submit an ML-DSA signed transaction to mempool |
-| `/mine` | `POST` | Admin-only block mining (disabled unless `--admin-token` is set; requires `Authorization: Bearer <token>`) |
-| `/tool/execute` | `POST` | HTTP 402 paywalled AI tool endpoint (`X-PQ-Payment`: instant channel voucher or confirmed on-chain `transfer` tx) |
+| `/mine` | `POST` | Admin-only block mining (disabled unless `--admin-token` is set; requires `Authorization: Bearer <token>`, persists `--chain` atomically before responding) |
+| `/tool/execute` | `POST` | HTTP 402 paywalled AI tool endpoint (`X-PQ-Payment`: tool/args-bound `pq-pay/voucher-v1` or payer-signed `pq-pay/tx-claim-v1` bound to a single-use HTTP 402 `invoiceId`) |
 
 ## Cryptographic Specification
 

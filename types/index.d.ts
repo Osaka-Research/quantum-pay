@@ -100,6 +100,37 @@ export function createSignedTx(params: {
   data?: Record<string, unknown>;
   memo?: string;
 }): SignedTransaction;
+export interface TxPaymentClaim {
+  v: 'pq-pay/tx-claim-v1';
+  txId: string;
+  payer: string;
+  payee: string;
+  tool: string;
+  argsHash: string;
+  invoiceId: string | null;
+  timestamp: string;
+  signature: string;
+}
+
+export function createTxPaymentClaim(params: {
+  wallet: AgentWallet;
+  txId: string;
+  payee: string;
+  tool: string;
+  args?: unknown;
+  invoiceId?: string | null;
+}): TxPaymentClaim;
+
+export function verifyTxPaymentClaim(params: {
+  claim: TxPaymentClaim;
+  confirmedTx: SignedTransaction;
+  expectedPayee: string;
+  expectedTool: string;
+  expectedArgs: unknown;
+  maxAgeMs?: number;
+  nowMs?: number;
+}): boolean;
+
 export function verifySignedTx(tx: SignedTransaction): boolean;
 
 export interface ChannelVoucher {
@@ -128,7 +159,12 @@ export class PQLedger {
   escrows: Map<string, Record<string, unknown>>;
   channels: Map<string, Record<string, unknown>>;
 
-  constructor(options?: { difficulty?: number; blockReward?: number; genesisTimestamp?: string });
+  constructor(options?: {
+    difficulty?: number;
+    blockReward?: number;
+    genesisTimestamp?: string;
+    payeeOnlyChannelCloseBlock?: number;
+  });
   getLatestBlock(): Record<string, unknown>;
   getHeight(): number;
   getBalance(address: string): number;
@@ -143,9 +179,19 @@ export class PQLedger {
     merkleRoot: string;
     proof: MerkleProofStep[];
   };
-  validateChain(): { valid: true; height: number; totalTransactions: number };
+  validateChain(options?: {
+    minDifficulty?: number;
+    expectedBlockReward?: number;
+  }): { valid: true; height: number; totalTransactions: number };
   toJSON(): Record<string, unknown>;
-  static fromJSON(json: Record<string, unknown>): PQLedger;
+  static fromJSON(
+    json: Record<string, unknown>,
+    options?: {
+      expectedDifficulty?: number;
+      expectedBlockReward?: number;
+      payeeOnlyChannelCloseBlock?: number;
+    },
+  ): PQLedger;
 }
 
 export class PaymentChannelPayer {
@@ -205,5 +251,8 @@ export function createNodeServer(params: {
   tools?: Record<string, { priceQuarks: number; handler: (args: any) => any }>;
   adminToken?: string | null;
   allowCustomMinerAddress?: boolean;
+  chainPath?: string | null;
   statePath?: string | null;
+  minChannelSafetyBlocks?: number;
+  invoiceTtlMs?: number;
 }): http.Server;

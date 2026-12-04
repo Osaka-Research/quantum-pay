@@ -18,11 +18,11 @@ Crypto: NIST ML-DSA (FIPS 204) + SHA3-256 (FIPS 202) Merkle Settlement Chain
 Usage:
   quantum-pay demo
   quantum-pay wallet --label <name> --passphrase <pw> [--level L1|L3|L5] [--out <file.wallet.json>] [--insecure-plaintext]
-  quantum-pay mine --chain <chain.json> --miner <pq1...> [--difficulty <n>]
+  quantum-pay mine --chain <chain.json> --miner <pq1...> [--difficulty <n>] [--block-reward <quarks>]
   quantum-pay balance --chain <chain.json> --address <pq1...>
   quantum-pay send --chain <chain.json> --from <wallet.json> --to <pq1...> --amount <pqp> [--fee <quarks>] [--memo <text>] [--passphrase <pw>] [--mine]
-  quantum-pay validate --chain <chain.json>
-  quantum-pay node [--port 8402] [--chain <chain.json>] [--state <node-state.json>] [--provider <wallet.json>] [--passphrase <pw>] [--admin-token <token>]
+  quantum-pay validate --chain <chain.json> [--difficulty <n>] [--block-reward <quarks>] [--payee-only-close-block <n>]
+  quantum-pay node [--port 8402] [--chain <chain.json>] [--state <node-state.json>] [--provider <wallet.json>] [--passphrase <pw>] [--admin-token <token>] [--difficulty <n>] [--block-reward <quarks>]
 `);
 }
 
@@ -65,11 +65,53 @@ function writeJson(filePath, data, { mode } = {}) {
   }
 }
 
-function loadOrCreateLedger(chainPath, difficulty = 2) {
-  if (fs.existsSync(chainPath)) {
-    return PQLedger.fromJSON(readJson(chainPath));
+/**
+ * Write a wallet file exclusively (fails if file already exists to prevent overwriting keys).
+ */
+function writeWalletExclusive(filePath, data) {
+  const resolved = path.resolve(filePath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  try {
+    fs.writeFileSync(resolved, `${JSON.stringify(data, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    fs.chmodSync(resolved, 0o600);
+  } catch (err) {
+    if (err?.code === 'EEXIST') {
+      throw new Error(
+        `Refusing to overwrite existing wallet file "${resolved}". Choose a different --out path.`,
+      );
+    }
+    throw err;
   }
-  return new PQLedger({ difficulty });
+}
+
+function parseConsensusOptions(flags) {
+  const opts = {};
+  if (flags.difficulty !== undefined && flags.difficulty !== true) {
+    opts.expectedDifficulty = Number(flags.difficulty);
+  }
+  if (flags['block-reward'] !== undefined && flags['block-reward'] !== true) {
+    opts.expectedBlockReward = Number(flags['block-reward']);
+  }
+  if (flags['payee-only-close-block'] !== undefined && flags['payee-only-close-block'] !== true) {
+    opts.payeeOnlyChannelCloseBlock = Number(flags['payee-only-close-block']);
+  }
+  return opts;
+}
+
+function loadOrCreateLedger(chainPath, flags = {}) {
+  const consensus = parseConsensusOptions(flags);
+  if (fs.existsSync(chainPath)) {
+    return PQLedger.fromJSON(readJson(chainPath), consensus);
+  }
+  return new PQLedger({
+    difficulty: consensus.expectedDifficulty ?? 2,
+    blockReward: consensus.expectedBlockReward,
+    payeeOnlyChannelCloseBlock: consensus.payeeOnlyChannelCloseBlock ?? 0,
+  });
 }
 
 async function main() {
@@ -103,7 +145,7 @@ async function main() {
 
       const wallet = AgentWallet.generate({ label, level });
       const outPath = typeof flags.out === 'string' ? flags.out : `${label}.wallet.json`;
-      writeJson(outPath, wallet.exportJSON({ passphrase }), { mode: 0o600 });
+      writeWalletExclusive(outPath, wallet.exportJSON({ passphrase }));
       console.log(
         JSON.stringify(
           {
@@ -125,8 +167,7 @@ async function main() {
     case 'mine': {
       const chainPath = requireFlag(flags, 'chain');
       const miner = requireFlag(flags, 'miner');
-      const difficulty = flags.difficulty ? Number(flags.difficulty) : 2;
-      const ledger = loadOrCreateLedger(chainPath, difficulty);
+      const ledger = loadOrCreateLedger(chainPath, flags);
       const block = ledger.mineBlock(miner);
       writeJson(chainPath, ledger.toJSON());
       console.log(
@@ -149,7 +190,7 @@ async function main() {
     case 'balance': {
       const chainPath = requireFlag(flags, 'chain');
       const address = requireFlag(flags, 'address');
-      const ledger = loadOrCreateLedger(chainPath);
+      const ledger = loadOrCreateLedger(chainPath, flags);
       const quarks = ledger.getBalance(address);
       console.log(
         JSON.stringify(
@@ -175,7 +216,7 @@ async function main() {
       const memo = typeof flags.memo === 'string' ? flags.memo : '';
 
       const wallet = AgentWallet.fromJSON(readJson(fromFile), { passphrase });
-      const ledger = loadOrCreateLedger(chainPath);
+      const ledger = loadOrCreateLedger(chainPath, flags);
       const tx = createSignedTx({
         wallet,
         type: TX_TYPES.TRANSFER,
@@ -210,7 +251,7 @@ async function main() {
 
     case 'validate': {
       const chainPath = requireFlag(flags, 'chain');
-      const ledger = PQLedger.fromJSON(readJson(chainPath));
+      const ledger = PQLedger.fromJSON(readJson(chainPath), parseConsensusOptions(flags));
       const status = ledger.validateChain();
       console.log(JSON.stringify(status, null, 2));
       break;
@@ -218,10 +259,13 @@ async function main() {
 
     case 'node': {
       const port = flags.port ? Number(flags.port) : 8402;
-      const ledger =
-        typeof flags.chain === 'string'
-          ? loadOrCreateLedger(flags.chain)
-          : new PQLedger({ difficulty: 2 });
+      const chainPath = typeof flags.chain === 'string' ? flags.chain : null;
+      const ledger = chainPath
+        ? loadOrCreateLedger(chainPath, flags)
+        : new PQLedger({
+            difficulty: flags.difficulty ? Number(flags.difficulty) : 2,
+            blockReward: flags['block-reward'] ? Number(flags['block-reward']) : undefined,
+          });
       const providerWallet =
         typeof flags.provider === 'string'
           ? AgentWallet.fromJSON(readJson(flags.provider), { passphrase })
@@ -233,14 +277,15 @@ async function main() {
       const statePath =
         typeof flags.state === 'string'
           ? flags.state
-          : typeof flags.chain === 'string'
-            ? `${flags.chain}.node-state.json`
+          : chainPath
+            ? `${chainPath}.node-state.json`
             : null;
 
       const server = createNodeServer({
         ledger,
         providerWallet,
         adminToken,
+        chainPath,
         statePath,
       });
       server.listen(port, '127.0.0.1', () => {
@@ -251,6 +296,7 @@ async function main() {
               providerAddress: providerWallet.address,
               height: ledger.getHeight(),
               miningEnabled: Boolean(adminToken),
+              chainPath,
               statePath,
             },
             null,

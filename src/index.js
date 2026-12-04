@@ -29,6 +29,8 @@ export {
   createCoinbaseTx,
   createSignedTx,
   verifySignedTx,
+  createTxPaymentClaim,
+  verifyTxPaymentClaim,
 } from './transaction.js';
 
 export {

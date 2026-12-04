@@ -79,11 +79,12 @@ export function computeBlockHash(header) {
  */
 export class PQLedger {
   /**
-   * @param {{ difficulty?: number, blockReward?: number, genesisTimestamp?: string }} [options]
+   * @param {{ difficulty?: number, blockReward?: number, genesisTimestamp?: string, payeeOnlyChannelCloseBlock?: number }} [options]
    */
   constructor(options = {}) {
     this.difficulty = options.difficulty ?? 2; // leading hex zeros in SHA3-256 block hash
     this.blockReward = options.blockReward ?? 10 * QUARKS_PER_PQP; // 10 PQP per block
+    this.payeeOnlyChannelCloseBlock = options.payeeOnlyChannelCloseBlock ?? 0;
     /** @type {object[]} */
     this.chain = [];
     /** @type {object[]} */
@@ -330,14 +331,19 @@ export class PQLedger {
         let paidToPayee = 0;
 
         if (voucher) {
-          // Unidirectional channel security: ONLY the payee may settle with a voucher.
-          // Allowing the payer to submit a voucher would let them settle with an older,
-          // lower-value voucher and short-change the payee.
-          if (tx.from !== channel.payee) {
-            throw new LedgerError(
-              'UNAUTHORIZED_CLOSE',
-              'Only channel payee may close a channel with a signed voucher',
-            );
+          const enforcePayeeOnly = blockIndex >= this.payeeOnlyChannelCloseBlock;
+          if (enforcePayeeOnly) {
+            // Unidirectional channel security (active from payeeOnlyChannelCloseBlock):
+            // ONLY the payee may settle with a voucher so the payer cannot settle
+            // using an older, lower-value voucher.
+            if (tx.from !== channel.payee) {
+              throw new LedgerError(
+                'UNAUTHORIZED_CLOSE',
+                'Only channel payee may close a channel with a signed voucher',
+              );
+            }
+          } else if (tx.from !== channel.payee && tx.from !== channel.payer) {
+            throw new LedgerError('UNAUTHORIZED_CLOSE', 'Only channel participants may close');
           }
           verifyChannelVoucher(voucher, channel);
           paidToPayee = voucher.cumulativeAmount;
@@ -493,12 +499,16 @@ export class PQLedger {
   }
 
   /**
-   * Re-verify the entire blockchain from genesis: block hashes, PoW difficulty,
+   * Re-verify the entire blockchain from genesis: block hashes, operator PoW difficulty,
    * SHA3-256 Merkle roots, coinbase rewards, ML-DSA signatures, nonces, and balances.
    *
+   * @param {{ minDifficulty?: number, expectedBlockReward?: number }} [options]
    * @returns {{ valid: true, height: number, totalTransactions: number }}
    */
-  validateChain() {
+  validateChain(options = {}) {
+    const minDifficulty = options.minDifficulty ?? this.difficulty;
+    const expectedBlockReward = options.expectedBlockReward ?? this.blockReward;
+
     if (this.chain.length === 0) {
       throw new LedgerError('EMPTY_CHAIN', 'Blockchain has no genesis block');
     }
@@ -532,6 +542,15 @@ export class PQLedger {
       if (computedHash !== block.hash) {
         throw new LedgerError('HASH_MISMATCH', `Block ${i} hash mismatch`);
       }
+      if (
+        !Number.isSafeInteger(block.header.difficulty) ||
+        block.header.difficulty < minDifficulty
+      ) {
+        throw new LedgerError(
+          'INSUFFICIENT_DIFFICULTY',
+          `Block ${i} difficulty ${block.header.difficulty} is below required minimum ${minDifficulty}`,
+        );
+      }
       if (!block.hash.startsWith('0'.repeat(block.header.difficulty))) {
         throw new LedgerError('INVALID_POW', `Block ${i} does not satisfy PoW difficulty`);
       }
@@ -556,8 +575,11 @@ export class PQLedger {
       if (computeTxId(coinbase) !== coinbase.txId) {
         throw new LedgerError('TXID_MISMATCH', `Block ${i} coinbase txId mismatch`);
       }
-      if (coinbase.amount !== this.blockReward + fees) {
-        throw new LedgerError('INVALID_COINBASE', `Block ${i} coinbase reward exceeds allowed total`);
+      if (coinbase.amount !== expectedBlockReward + fees) {
+        throw new LedgerError(
+          'INVALID_COINBASE',
+          `Block ${i} coinbase reward ${coinbase.amount} does not match expected ${expectedBlockReward + fees}`,
+        );
       }
       sim.balances.set(coinbase.to, (sim.balances.get(coinbase.to) ?? 0) + coinbase.amount);
       totalTransactions += block.transactions.length;
@@ -576,6 +598,9 @@ export class PQLedger {
       v: 'pq-pay/chain-v1',
       difficulty: this.difficulty,
       blockReward: this.blockReward,
+      rules: {
+        payeeOnlyChannelCloseBlock: this.payeeOnlyChannelCloseBlock,
+      },
       chain: structuredClone(this.chain),
       mempool: structuredClone(this.mempool),
     };
@@ -583,21 +608,53 @@ export class PQLedger {
 
   /**
    * Restore and cryptographically validate a ledger from JSON.
+   * Pass `expectedDifficulty` and/or `expectedBlockReward` to enforce operator consensus
+   * parameters instead of trusting values declared inside the imported chain file.
    *
    * @param {object} json
+   * @param {{ expectedDifficulty?: number, expectedBlockReward?: number, payeeOnlyChannelCloseBlock?: number }} [options]
    * @returns {PQLedger}
    */
-  static fromJSON(json) {
+  static fromJSON(json, options = {}) {
     if (!json || json.v !== 'pq-pay/chain-v1' || !Array.isArray(json.chain)) {
       throw new LedgerError('INVALID_CHAIN_JSON', 'Unrecognized chain JSON format');
     }
+
+    const difficulty = options.expectedDifficulty ?? json.difficulty;
+    const blockReward = options.expectedBlockReward ?? json.blockReward;
+    const payeeOnlyChannelCloseBlock =
+      options.payeeOnlyChannelCloseBlock ?? json.rules?.payeeOnlyChannelCloseBlock ?? 0;
+
+    if (
+      options.expectedDifficulty !== undefined &&
+      json.difficulty < options.expectedDifficulty
+    ) {
+      throw new LedgerError(
+        'INSUFFICIENT_DIFFICULTY',
+        `Imported chain difficulty ${json.difficulty} is below operator requirement ${options.expectedDifficulty}`,
+      );
+    }
+    if (
+      options.expectedBlockReward !== undefined &&
+      json.blockReward !== options.expectedBlockReward
+    ) {
+      throw new LedgerError(
+        'INVALID_BLOCK_REWARD',
+        `Imported chain blockReward ${json.blockReward} does not match operator requirement ${options.expectedBlockReward}`,
+      );
+    }
+
     const ledger = new PQLedger({
-      difficulty: json.difficulty,
-      blockReward: json.blockReward,
+      difficulty,
+      blockReward,
       genesisTimestamp: json.chain[0]?.header?.timestamp,
+      payeeOnlyChannelCloseBlock,
     });
     ledger.chain = structuredClone(json.chain);
-    ledger.validateChain();
+    ledger.validateChain({
+      minDifficulty: difficulty,
+      expectedBlockReward: blockReward,
+    });
 
     // Rebuild live state from validated chain
     ledger._resetState();
