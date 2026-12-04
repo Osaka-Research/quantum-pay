@@ -48,7 +48,8 @@
       font-size: 15px;
       line-height: 1.55;
       min-height: 100vh;
-      padding: 18px 18px 66px;
+      overflow-x: hidden;
+      padding: 18px 18px calc(66px + env(safe-area-inset-bottom, 0px));
     }
 
     /* Classic 1995 3D Bevel Primitives */
@@ -195,6 +196,8 @@
 
     .window {
       padding: 3px;
+      min-width: 0;
+      max-width: 100%;
       box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
     }
 
@@ -281,6 +284,7 @@
 
     .win-body {
       padding: 14px;
+      min-width: 0;
     }
 
     /* Hero Inside Main Window */
@@ -289,6 +293,11 @@
       grid-template-columns: 1.25fr 0.95fr;
       gap: 16px;
       align-items: stretch;
+      min-width: 0;
+    }
+    .hero-split > *,
+    .workbench-grid > * {
+      min-width: 0;
     }
 
     .bulletin {
@@ -616,10 +625,10 @@
       right: 0;
       bottom: 0;
       z-index: 50;
-      height: 40px;
+      min-height: 40px;
       background: var(--chrome);
       border-top: 2px solid var(--paper);
-      padding: 4px 6px;
+      padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -728,13 +737,164 @@
     }
 
     @media (max-width: 920px) {
-      .desktop { grid-template-columns: 1fr; }
-      .icon-rail { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+      .desktop { grid-template-columns: 1fr; gap: 12px; }
+      .icon-rail {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        gap: 6px;
+        padding: 2px 0 4px;
+      }
+      .desk-icon {
+        flex: 0 0 auto;
+        min-width: 64px;
+        padding: 4px;
+      }
+      .pixel-icon {
+        width: 34px;
+        height: 34px;
+        font-size: 11px;
+      }
       .hero-split { grid-template-columns: 1fr; }
       .workbench-grid { grid-template-columns: 1fr; }
       .spec-grid, .prod-list { grid-template-columns: 1fr; }
       .status-bar { grid-template-columns: 1fr; }
     }
+
+    @media (max-width: 640px) {
+      body {
+        font-size: 14.5px;
+        padding: 8px 8px calc(62px + env(safe-area-inset-bottom, 0px));
+      }
+      .workspace { gap: 14px; }
+      .window { box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45); }
+      .title-bar {
+        font-size: 11.5px;
+        padding: 5px 6px;
+      }
+      .menu-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        gap: 0;
+      }
+      .menu-item {
+        flex: 0 0 auto;
+        padding: 5px 9px;
+      }
+      .win-body { padding: 10px; }
+      .bulletin { padding: 14px 12px; }
+      h1 { font-size: 1.7rem; }
+      h2 { font-size: 1.25rem; }
+      .lead { font-size: 0.94rem; }
+
+      .cmd-strip {
+        flex-direction: column;
+        gap: 8px;
+      }
+      .cmd-input {
+        font-size: 12.5px;
+        padding: 9px 10px;
+      }
+      .hero-links {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 7px;
+      }
+      .toolbar {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 7px;
+      }
+      .btn-95 {
+        min-height: 38px;
+        font-size: 11.5px;
+        padding: 7px 8px;
+        text-align: center;
+      }
+      .btn-95:active,
+      .btn-95.pressed {
+        padding: 8px 7px 6px 9px;
+      }
+
+      .seal-panel { padding: 12px; }
+      .ascii-art { font-size: 8.5px; line-height: 1.15; }
+      .crt-kv { font-size: 11px; gap: 5px 8px; }
+      .crt-log {
+        min-height: 220px;
+        max-height: 280px;
+        font-size: 11px;
+        padding: 10px;
+      }
+
+      .tab-row {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-left: 0;
+      }
+      .tab-95 {
+        flex: 0 0 auto;
+        font-size: 11.5px;
+        padding: 7px 11px;
+      }
+      .tab-panel { padding: 8px; }
+      pre.code-block {
+        font-size: 11px;
+        padding: 10px;
+        line-height: 1.48;
+      }
+
+      /* Stack spec table rows cleanly on narrow screens */
+      table.ledger-table thead { display: none; }
+      table.ledger-table,
+      table.ledger-table tbody,
+      table.ledger-table tr,
+      table.ledger-table td {
+        display: block;
+        width: 100%;
+      }
+      table.ledger-table tr {
+        border-bottom: 2px solid var(--chrome-shadow);
+        padding: 6px 0;
+      }
+      table.ledger-table td {
+        border: none;
+        padding: 3px 10px;
+        font-size: 11.5px;
+      }
+      table.ledger-table td:first-child {
+        font-weight: 700;
+        color: var(--title-navy);
+      }
+      table.ledger-table td:last-child {
+        color: var(--ink-muted);
+      }
+
+      /* Clean mobile taskbar: Start button + tray without cramped window tabs */
+      .task-item,
+      .task-sep { display: none; }
+      .start-btn {
+        min-height: 32px;
+        padding: 5px 12px;
+        font-size: 12px;
+      }
+      .tray {
+        padding: 4px 8px;
+        gap: 7px;
+        font-size: 11px;
+      }
+      .start-menu {
+        width: min(280px, calc(100vw - 12px));
+        bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+      }
+      .start-links a {
+        padding: 10px 12px;
+        font-size: 12.5px;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
     }
