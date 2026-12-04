@@ -2,6 +2,8 @@
 
 **Zero-dependency Post-Quantum Micropayment Cryptocurrency (`PQP`) for AI Agents.**
 
+**Website & Interactive Simulator:** https://osaka-research.github.io/quantum-pay/
+
 ```bash
 npx quantum-pay demo
 ```

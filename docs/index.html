@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quantum-pay — Post-Quantum Micropayment Currency (PQP) for AI Agents</title>
+  <meta name="description" content="Zero-dependency post-quantum cryptocurrency & HTTP 402 payment rail for autonomous AI agents. Built on NIST ML-DSA (FIPS 204) and SHA3-256." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #05070d;
+      --bg-elev: #0b101d;
+      --bg-card: rgba(13, 19, 34, 0.78);
+      --border: rgba(112, 146, 255, 0.16);
+      --border-bright: rgba(56, 239, 255, 0.42);
+      --text: #edf2ff;
+      --muted: #8b9bb8;
+      --cyan: #38efff;
+      --violet: #9d6bff;
+      --emerald: #34f5a5;
+      --rose: #ff5d8f;
+      --amber: #ffbe55;
+      --radius: 16px;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient Quantum Lattice Canvas */
+    #lattice-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.48;
+    }
+
+    .glow-orb {
+      position: fixed;
+      width: 580px;
+      height: 580px;
+      border-radius: 50%;
+      filter: blur(130px);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.22;
+    }
+    .orb-1 { top: -180px; left: -140px; background: var(--cyan); }
+    .orb-2 { top: 280px; right: -200px; background: var(--violet); }
+    .orb-3 { bottom: -220px; left: 30%; background: var(--emerald); opacity: 0.12; }
+
+    .container {
+      position: relative;
+      z-index: 2;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 22px;
+    }
+
+    /* Navigation */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(18px);
+      background: rgba(5, 7, 13, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 14px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #05070d;
+      box-shadow: 0 0 22px rgba(56, 239, 255, 0.35);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.9rem;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.18s;
+      font-weight: 500;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(56, 239, 255, 0.12);
+      border: 1px solid rgba(56, 239, 255, 0.35);
+      color: var(--cyan) !important;
+      font-family: var(--mono);
+      font-size: 0.8rem !important;
+    }
+    .nav-cta:hover {
+      background: rgba(56, 239, 255, 0.22);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 84px 0 64px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 239, 255, 0.3);
+      background: rgba(56, 239, 255, 0.08);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--cyan);
+      margin-bottom: 24px;
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.3); }
+    }
+
+    h1 {
+      font-size: clamp(2.4rem, 6vw, 4.4rem);
+      font-weight: 800;
+      line-height: 1.07;
+      letter-spacing: -0.035em;
+      max-width: 900px;
+      margin: 0 auto 22px;
+    }
+    .grad-text {
+      background: linear-gradient(95deg, #ffffff 10%, var(--cyan) 50%, var(--violet) 95%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.2rem);
+      max-width: 680px;
+      margin: 0 auto 34px;
+    }
+
+    /* Copy Command Box */
+    .cmd-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 16px 12px 20px;
+      border-radius: 14px;
+      background: rgba(9, 14, 26, 0.92);
+      border: 1px solid var(--border-bright);
+      box-shadow: 0 0 40px rgba(56, 239, 255, 0.12);
+      font-family: var(--mono);
+      font-size: 0.95rem;
+      margin-bottom: 22px;
+      max-width: 100%;
+    }
+    .cmd-prompt { color: var(--emerald); user-select: none; }
+    .cmd-text { color: #fff; overflow-x: auto; white-space: nowrap; }
+    .copy-btn {
+      background: rgba(56, 239, 255, 0.14);
+      border: 1px solid rgba(56, 239, 255, 0.35);
+      color: var(--cyan);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .copy-btn:hover { background: rgba(56, 239, 255, 0.25); }
+
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), #69a7ff);
+      color: #04070e;
+      box-shadow: 0 8px 28px rgba(56, 239, 255, 0.28);
+    }
+    .btn-ghost {
+      background: var(--bg-card);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover { border-color: var(--border-bright); }
+
+    /* Stats Strip */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 46px 0 72px;
+    }
+    .stat {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      text-align: center;
+      backdrop-filter: blur(12px);
+    }
+    .stat-val {
+      font-family: var(--mono);
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--cyan);
+      margin-bottom: 4px;
+    }
+    .stat-label { font-size: 0.84rem; color: var(--muted); }
+
+    /* Section Headers */
+    section { padding: 48px 0 64px; }
+    .section-tag {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--violet);
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.7rem, 3.6vw, 2.5rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+    .section-desc {
+      color: var(--muted);
+      max-width: 660px;
+      margin-bottom: 32px;
+      font-size: 1.02rem;
+    }
+
+    /* Interactive Simulator */
+    .sim-shell {
+      background: rgba(8, 12, 24, 0.92);
+      border: 1px solid var(--border-bright);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), 0 0 60px rgba(157, 107, 255, 0.12);
+    }
+    .sim-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 20px;
+      background: rgba(15, 22, 42, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    .sim-dots { display: flex; gap: 7px; align-items: center; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; }
+    .dot-r { background: #ff5f57; }
+    .dot-y { background: #febc2e; }
+    .dot-g { background: #28c840; }
+    .sim-title {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-left: 10px;
+    }
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(10, 15, 30, 0.65);
+    }
+    .sim-btn {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 9px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(20, 30, 56, 0.8);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .sim-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    .sim-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 239, 255, 0.2), rgba(157, 107, 255, 0.24));
+      border-color: var(--cyan);
+      color: #fff;
+    }
+    .sim-btn.danger {
+      border-color: rgba(255, 93, 143, 0.4);
+      color: var(--rose);
+    }
+    .sim-btn.danger:hover { background: rgba(255, 93, 143, 0.14); }
+
+    .sim-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      min-height: 360px;
+    }
+    .sim-state {
+      padding: 18px 20px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: rgba(7, 11, 21, 0.7);
+    }
+    .wallet-card {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(16, 24, 44, 0.7);
+      border: 1px solid var(--border);
+    }
+    .wallet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .wallet-bal {
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--emerald);
+    }
+    .wallet-addr {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-top: 3px;
+      word-break: break-all;
+    }
+    .sim-log {
+      padding: 18px 20px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.65;
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .log-line {
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: rgba(17, 25, 46, 0.55);
+      border-left: 3px solid var(--cyan);
+      animation: fadeIn 0.2s ease-out;
+    }
+    .log-line.ok { border-left-color: var(--emerald); }
+    .log-line.err { border-left-color: var(--rose); background: rgba(255, 93, 143, 0.08); }
+    .log-line.warn { border-left-color: var(--amber); }
+    .log-ts { color: var(--muted); margin-right: 8px; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      backdrop-filter: blur(12px);
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover {
+      border-color: var(--border-bright);
+      transform: translateY(-2px);
+    }
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin-bottom: 16px;
+      background: rgba(56, 239, 255, 0.12);
+      border: 1px solid rgba(56, 239, 255, 0.28);
+      color: var(--cyan);
+    }
+    .card h3 { font-size: 1.1rem; margin-bottom: 8px; font-weight: 700; }
+    .card p { color: var(--muted); font-size: 0.92rem; }
+
+    /* Code Tabs */
+    .code-wrap {
+      background: rgba(8, 12, 24, 0.94);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(14, 21, 39, 0.85);
+      overflow-x: auto;
+    }
+    .tab-btn {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 239, 255, 0.14);
+      border-color: rgba(56, 239, 255, 0.35);
+      color: var(--cyan);
+    }
+    pre {
+      padding: 20px;
+      font-family: var(--mono);
+      font-size: 0.83rem;
+      line-height: 1.65;
+      overflow-x: auto;
+      color: #dbe7ff;
+    }
+    .code-pane { display: none; }
+    .code-pane.active { display: block; }
+
+    /* Production Roadmap */
+    .step-badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(52, 245, 165, 0.14);
+      color: var(--emerald);
+      border: 1px solid rgba(52, 245, 165, 0.3);
+      margin-bottom: 10px;
+    }
+    .step-badge.next {
+      background: rgba(157, 107, 255, 0.14);
+      color: var(--violet);
+      border-color: rgba(157, 107, 255, 0.35);
+    }
+
+    /* Spec Table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      color: var(--cyan);
+      background: rgba(15, 22, 42, 0.7);
+    }
+    td code {
+      font-family: var(--mono);
+      font-size: 0.83rem;
+      color: var(--emerald);
+      background: rgba(52, 245, 165, 0.08);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      margin-top: 40px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    footer a { color: var(--cyan); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 900px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .sim-grid { grid-template-columns: 1fr; }
+      .sim-state { border-right: none; border-bottom: 1px solid var(--border); }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="lattice-bg"></canvas>
+  <div class="glow-orb orb-1"></div>
+  <div class="glow-orb orb-2"></div>
+  <div class="glow-orb orb-3"></div>
+
+  <nav>
+    <div class="nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark">QP</span>
+        <span>quantum-pay</span>
+      </a>
+      <div class="nav-links">
+        <a href="#playground">Simulator</a>
+        <a href="#features">Primitives</a>
+        <a href="#code">SDK &amp; HTTP 402</a>
+        <a href="#production">Production</a>
+        <a href="https://github.com/Osaka-Research/quantum-agent" target="_blank" rel="noopener">quantum-agent</a>
+        <a href="https://www.npmjs.com/package/quantum-pay" target="_blank" rel="noopener" class="nav-cta">npm v1.0.3</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header class="hero">
+      <div class="pill">
+        <span class="pill-dot"></span>
+        <span>NIST FIPS 204 ML-DSA &bull; SHA3-256 &bull; ZERO DEPENDENCIES</span>
+      </div>
+      <h1>
+        <span class="grad-text">Post-Quantum Money</span><br />
+        for Autonomous AI Agents
+      </h1>
+      <p class="hero-sub">
+        Sub-cent, millisecond micropayments, HTLC task escrows, and HTTP 402 tool paywalls —
+        built natively on Node.js 24 post-quantum cryptography by <strong>Osaka Research</strong>.
+      </p>
+
+      <div class="cmd-box">
+        <span class="cmd-prompt">$</span>
+        <span class="cmd-text" id="hero-cmd">npx quantum-pay demo</span>
+        <button class="copy-btn" onclick="copyText('npx quantum-pay demo', this)">Copy</button>
+      </div>
+
+      <div class="hero-actions">
+        <a href="#playground" class="btn btn-primary">Launch Live Simulator</a>
+        <a href="https://github.com/Osaka-Research/quantum-pay" target="_blank" rel="noopener" class="btn btn-ghost">GitHub Repo</a>
+        <a href="https://www.npmjs.com/package/quantum-pay" target="_blank" rel="noopener" class="btn btn-ghost">npm Package</a>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-val">0 deps</div>
+          <div class="stat-label">Native Node 24 OpenSSL PQC</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val">~2 ms</div>
+          <div class="stat-label">Off-Chain ML-DSA Voucher</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val">10⁻⁶ PQP</div>
+          <div class="stat-label">1 Quark Precision</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val">HTTP 402</div>
+          <div class="stat-label">Built-In Agent Tool Paywall</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Interactive Browser Simulator -->
+    <section id="playground">
+      <div class="section-tag">Interactive Playground</div>
+      <h2>Simulate a Post-Quantum Agent Economy</h2>
+      <p class="section-desc">
+        Step through real <code>quantum-pay</code> protocol flows right in your browser — mine PQP,
+        stream off-chain ML-DSA vouchers over an HTTP 402 paywall, settle on-chain, and test attack rejection.
+      </p>
+
+      <div class="sim-shell">
+        <div class="sim-bar">
+          <div style="display:flex;align-items:center;">
+            <div class="sim-dots">
+              <span class="dot dot-r"></span>
+              <span class="dot dot-y"></span>
+              <span class="dot dot-g"></span>
+            </div>
+            <span class="sim-title">quantum-pay://testnet-sim &bull; height #<span id="sim-height">0</span> &bull; suite: ML-DSA-65 + SHA3-256</span>
+          </div>
+          <button class="sim-btn" onclick="simReset()">Reset Sim</button>
+        </div>
+
+        <div class="sim-controls">
+          <button class="sim-btn primary" onclick="simMine()">1. Mine Block (+10 PQP)</button>
+          <button class="sim-btn" onclick="simOpenChannel()">2. Open Channel (2 PQP)</button>
+          <button class="sim-btn" onclick="simStreamCall()">3. Paid HTTP 402 Tool Call (-0.005 PQP)</button>
+          <button class="sim-btn" onclick="simSettle()">4. Settle Channel On-Chain</button>
+          <button class="sim-btn danger" onclick="simAttack()">Test Attack: Replay / Old Voucher</button>
+        </div>
+
+        <div class="sim-grid">
+          <div class="sim-state">
+            <div class="wallet-card">
+              <div class="wallet-head"><span>Planner Agent</span><span>ML-DSA-65</span></div>
+              <div class="wallet-bal" id="bal-planner">0.000000 PQP</div>
+              <div class="wallet-addr" id="addr-planner">pq19f3c...</div>
+            </div>
+            <div class="wallet-card">
+              <div class="wallet-head"><span>Tool Provider Agent</span><span>HTTP 402</span></div>
+              <div class="wallet-bal" id="bal-provider">0.000000 PQP</div>
+              <div class="wallet-addr" id="addr-provider">pq14a81...</div>
+            </div>
+            <div class="wallet-card">
+              <div class="wallet-head"><span>Payment Channel</span><span id="ch-status">CLOSED</span></div>
+              <div class="wallet-bal" style="color:var(--cyan)" id="ch-spent">0 calls &bull; 0.000000 PQP</div>
+              <div class="wallet-addr" id="ch-id">Open a channel to stream off-chain vouchers</div>
+            </div>
+          </div>
+          <div class="sim-log" id="sim-log"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="section-tag">Core Primitives</div>
+      <h2>Engineered for Machine-Speed Security</h2>
+      <p class="section-desc">
+        Every primitive in <code>quantum-pay</code> is hardened against both future quantum computers and real-world agent exploits.
+      </p>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">pq1</div>
+          <h3>ML-DSA-65 Agent Wallets</h3>
+          <p>NIST FIPS 204 digital signatures (L1/L3/L5), SHA3-256 checksummed <code>pq1...</code> addresses, exclusive <code>0600</code> files, and mandatory scrypt + AES-256-GCM encryption at rest.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">402</div>
+          <h3>HTTP 402 Tool Paywall</h3>
+          <p>Stateless HMAC-signed invoices (zero disk writes on unpaid traffic), payer-signed <code>tx-claim-v1</code> proofs, and two-phase validate &rarr; execute &rarr; commit so failed calls never burn payment.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">CH</div>
+          <h3>Instant Payment Channels</h3>
+          <p>Open once on-chain, then stream hundreds of tool/API micropayments off-chain in ~2 ms each with strict <code>tool</code> + <code>callHash</code> binding and payee-only settlement protection.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">HTLC</div>
+          <h3>Conditional Task Escrows</h3>
+          <p>Lock <code>PQP</code> against a <code>taskHash</code> + SHA3-256 preimage hashlock. Workers claim atomically before expiry; after deadline blocks, claims lock and payers reclaim funds safely.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">MT</div>
+          <h3>SHA3-256 Merkle Proofs</h3>
+          <p>Domain-separated SHA3-256 Merkle trees let lightweight agents verify payment finality without downloading full block history, backed by strict operator consensus validation.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">IO</div>
+          <h3>Atomic Persistence &amp; Locks</h3>
+          <p>Exclusive lockfiles and atomic write+fsync+rename protect chain and voucher state against concurrent CLI writers, mid-write crashes, and post-restart voucher replays.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Code Examples -->
+    <section id="code">
+      <div class="section-tag">Developer Experience</div>
+      <h2>Drop Into Any AI Agent Stack in Minutes</h2>
+      <p class="section-desc">
+        Pure ESM with full TypeScript declarations and zero external dependencies. Works alongside MCP servers, LangChain, CrewAI, or custom agent loops.
+      </p>
+
+      <div class="code-wrap">
+        <div class="tabs">
+          <button class="tab-btn active" onclick="switchTab('tab-sdk', this)">Off-Chain Channel SDK</button>
+          <button class="tab-btn" onclick="switchTab('tab-402', this)">HTTP 402 Paid Tool Call</button>
+          <button class="tab-btn" onclick="switchTab('tab-cli', this)">Production Node CLI</button>
+        </div>
+        <div id="tab-sdk" class="code-pane active">
+<pre>import {
+  AgentWallet, PQLedger, PaymentChannelPayer, PaymentChannelPayee,
+  TX_TYPES, createSignedTx, toQuarks, formatPQP,
+} from 'quantum-pay';
+
+const planner  = AgentWallet.generate({ label: 'planner', level: 'L3' });
+const provider = AgentWallet.generate({ label: 'tool-provider', level: 'L3' });
+
+const ledger = new PQLedger({ difficulty: 2 });
+ledger.mineBlock(planner.address); // +10 PQP
+
+// Open a 1.0 PQP streaming channel on-chain
+const openTx = createSignedTx({
+  wallet: planner,
+  type: TX_TYPES.CHANNEL_OPEN,
+  nonce: 0,
+  to: provider.address,
+  amount: toQuarks(1.0),
+  data: { expiresAtBlock: ledger.getHeight() + 50 },
+});
+ledger.submitTransaction(openTx);
+ledger.mineBlock(planner.address);
+
+// Stream ML-DSA vouchers off-chain (~2ms per paid tool call, 0 block wait)
+const payer = new PaymentChannelPayer({
+  channelId: openTx.txId,
+  payerWallet: planner,
+  payeeAddress: provider.address,
+  deposit: toQuarks(1.0),
+});
+const payee = new PaymentChannelPayee({
+  channel: ledger.channels.get(openTx.txId),
+  payeeWallet: provider,
+});
+
+const voucher = payer.issueVoucher({
+  amount: toQuarks(0.005),
+  tool: 'ai.summarize',
+  callRef: { text: 'Quantum-safe agents' },
+});
+payee.acceptVoucher(voucher, toQuarks(0.005));
+
+// Settle net balance in 1 on-chain transaction
+const closeTx = payee.buildSettlementTx({ nonce: 0, fee: 0 });
+ledger.submitTransaction(closeTx);
+ledger.mineBlock(planner.address);
+console.log('Earned:', formatPQP(ledger.getBalance(provider.address)));</pre>
+        </div>
+        <div id="tab-402" class="code-pane">
+<pre>// 1. Agent calls paywalled tool -> receives HTTP 402 + stateless HMAC-signed invoice
+const quoteRes = await fetch('https://pay.your-agent.dev/tool/execute', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'Hello PQC' } }),
+});
+const { invoice, payTo, priceQuarks } = await quoteRes.json(); // HTTP 402
+
+// 2. Agent pays via instant off-chain channel voucher (bound to tool + argsHash)
+const voucher = payerChannel.issueVoucher({
+  amount: priceQuarks,
+  tool: 'ai.summarize',
+  callRef: { text: 'Hello PQC' },
+});
+
+const paidRes = await fetch('https://pay.your-agent.dev/tool/execute', {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    'x-pq-payment': Buffer.from(JSON.stringify(voucher)).toString('base64url'),
+  },
+  body: JSON.stringify({ tool: 'ai.summarize', args: { text: 'Hello PQC' } }),
+});
+// -> HTTP 200 { ok: true, receipt: { mode: 'channel_voucher', ... }, result: ... }</pre>
+        </div>
+        <div id="tab-cli" class="code-pane">
+<pre># 1. Create an encrypted ML-DSA-65 provider wallet (0600 permissions)
+npx quantum-pay wallet \
+  --label provider \
+  --out /var/lib/quantum-pay/provider.wallet.json \
+  --passphrase "$QUANTUM_PAY_PASSPHRASE"
+
+# 2. Launch a persistent HTTP 402 gateway + settlement node
+export QUANTUM_PAY_ADMIN_TOKEN="$(openssl rand -hex 32)"
+npx quantum-pay node \
+  --port 8402 \
+  --chain /var/lib/quantum-pay/chain.json \
+  --state /var/lib/quantum-pay/node-state.json \
+  --provider /var/lib/quantum-pay/provider.wallet.json \
+  --difficulty 2</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Production Deployment Blueprint -->
+    <section id="production">
+      <div class="section-tag">Production Blueprint</div>
+      <h2>How to Put Quantum Pay in Production for Agents</h2>
+      <p class="section-desc">
+        Go from local prototype to a live payment rail that real autonomous agents can pay over HTTPS today, then scale into a multi-node network.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="step-badge">Phase 1 &bull; Ship Today</span>
+          <h3>Hosted HTTP 402 Gateway + Testnet</h3>
+          <p>Deploy <code>quantum-pay node</code> behind Caddy/Nginx TLS (Fly.io, Railway, or a VPS with persistent volume). Store the encrypted provider wallet &amp; <code>QUANTUM_PAY_ADMIN_TOKEN</code> in secrets, add rate-limiting at the proxy, and expose a public <code>/tool/execute</code> + testnet faucet endpoint.</p>
+        </div>
+        <div class="card">
+          <span class="step-badge">Phase 2 &bull; Agent SDK / MCP</span>
+          <h3>Wrap Paid Tools as MCP / x402 Skills</h3>
+          <p>Publish an MCP server or fetch wrapper that automatically catches HTTP <code>402</code> responses, signs a <code>quantum-pay</code> channel voucher with the agent's local ML-DSA wallet (within a daily spend budget), and retries the tool call seamlessly.</p>
+        </div>
+        <div class="card">
+          <span class="step-badge next">Phase 3 &bull; High Throughput</span>
+          <h3>SQLite / Postgres Storage &amp; Settlement Worker</h3>
+          <p>Replace flat JSON snapshots with transactional SQLite/Postgres WAL storage so high-concurrency tool calls and crash recovery are ACID-atomic, plus a background cron worker that periodically settles open channels on-chain before expiry.</p>
+        </div>
+        <div class="card">
+          <span class="step-badge next">Phase 4 &bull; Decentralization</span>
+          <h3>Multi-Validator P2P / Rollup Anchoring</h3>
+          <p>Add libp2p/WebSocket block gossip &amp; BFT/PoS validator quorum (using ML-DSA block signatures), or anchor <code>quantum-pay</code> SHA3-256 Merkle state roots periodically to an existing L1/L2 for shared economic security and fiat/USDC on-ramps.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Crypto Spec -->
+    <section id="spec">
+      <div class="section-tag">Cryptographic Specification</div>
+      <h2>Standardized Post-Quantum Stack</h2>
+      <p class="section-desc">Built strictly on NIST FIPS standards exposed natively in Node.js 24 (OpenSSL 3.5+).</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Algorithm / Mechanism</th>
+            <th>Standard</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Wallets, Txs, Vouchers &amp; Claims</td>
+            <td><code>ML-DSA-44</code> / <code>ML-DSA-65</code> / <code>ML-DSA-87</code></td>
+            <td>NIST FIPS 204</td>
+          </tr>
+          <tr>
+            <td>Block Hashes, PoW, TxIDs, HTLC</td>
+            <td><code>SHA3-256</code></td>
+            <td>NIST FIPS 202</td>
+          </tr>
+          <tr>
+            <td>Merkle Trees &amp; Inclusion Proofs</td>
+            <td>Domain-separated <code>SHA3-256</code> (<code>leaf:</code> / <code>node:</code>)</td>
+            <td>Second-preimage hardened</td>
+          </tr>
+          <tr>
+            <td>Stateless HTTP 402 Invoices</td>
+            <td><code>HMAC-SHA256</code> over canonical JSON</td>
+            <td>RFC 2104</td>
+          </tr>
+          <tr>
+            <td>Wallet Encryption at Rest</td>
+            <td><code>scrypt</code> + <code>AES-256-GCM</code> + exclusive <code>0600</code></td>
+            <td>RFC 7914 / SP 800-38D</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>Osaka Research</strong> &bull; Open-Source Post-Quantum AI Infrastructure (MIT License)
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;">
+        <a href="https://github.com/Osaka-Research/quantum-pay" target="_blank" rel="noopener">quantum-pay GitHub</a>
+        <a href="https://www.npmjs.com/package/quantum-pay" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/Osaka-Research/quantum-agent" target="_blank" rel="noopener">quantum-agent</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // --- Ambient Quantum Lattice Background ---
+    (function () {
+      const canvas = document.getElementById('lattice-bg');
+      const ctx = canvas.getContext('2d');
+      let w, h, nodes;
+      function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+        const count = Math.min(52, Math.floor((w * h) / 26000));
+        nodes = Array.from({ length: count }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: (Math.random() - 0.5) * 0.35,
+          r: Math.random() * 1.6 + 1,
+        }));
+      }
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        for (let i = 0; i < nodes.length; i++) {
+          const a = nodes[i];
+          a.x += a.vx; a.y += a.vy;
+          if (a.x < 0 || a.x > w) a.vx *= -1;
+          if (a.y < 0 || a.y > h) a.vy *= -1;
+          ctx.beginPath();
+          ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 239, 255, 0.7)';
+          ctx.fill();
+          for (let j = i + 1; j < nodes.length; j++) {
+            const b = nodes[j];
+            const dx = a.x - b.x, dy = a.y - b.y;
+            const d = Math.hypot(dx, dy);
+            if (d < 155) {
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.strokeStyle = `rgba(112, 168, 255, ${(1 - d / 155) * 0.25})`;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+            }
+          }
+        }
+        requestAnimationFrame(draw);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+      draw();
+    })();
+
+    // --- Copy helper ---
+    function copyText(text, btn) {
+      navigator.clipboard?.writeText(text);
+      const old = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => (btn.textContent = old), 1400);
+    }
+
+    // --- Code Tabs ---
+    function switchTab(id, btn) {
+      document.querySelectorAll('.code-pane').forEach((p) => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    // --- Interactive Quantum Pay Protocol Simulator ---
+    const TOOLS = ['ai.summarize', 'search.web', 'code.audit', 'data.price', 'ai.embed'];
+    let sim = {};
+
+    function randHex(n) {
+      return Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    }
+    function fmt(quarks) {
+      return (quarks / 1_000_000).toFixed(6) + ' PQP';
+    }
+    function addLog(msg, kind = '') {
+      const log = document.getElementById('sim-log');
+      const div = document.createElement('div');
+      div.className = 'log-line ' + kind;
+      const ts = new Date().toTimeString().slice(0, 8);
+      div.innerHTML = `<span class="log-ts">[${ts}]</span>${msg}`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+    function renderSim() {
+      document.getElementById('sim-height').textContent = sim.height;
+      document.getElementById('bal-planner').textContent = fmt(sim.plannerBal);
+      document.getElementById('bal-provider').textContent = fmt(sim.providerBal);
+      document.getElementById('addr-planner').textContent = sim.plannerAddr;
+      document.getElementById('addr-provider').textContent = sim.providerAddr;
+      document.getElementById('ch-status').textContent = sim.channelOpen ? 'OPEN' : 'CLOSED';
+      document.getElementById('ch-status').style.color = sim.channelOpen ? 'var(--emerald)' : 'var(--muted)';
+      document.getElementById('ch-spent').textContent = `${sim.seq} calls • ${fmt(sim.spent)}`;
+      document.getElementById('ch-id').textContent = sim.channelId
+        ? `ch:${sim.channelId.slice(0, 20)}... (deposit ${fmt(sim.deposit)})`
+        : 'Open a channel to stream off-chain vouchers';
+    }
+    function simReset() {
+      sim = {
+        height: 0,
+        plannerBal: 0,
+        providerBal: 0,
+        plannerAddr: 'pq1' + randHex(44),
+        providerAddr: 'pq1' + randHex(44),
+        channelOpen: false,
+        channelId: null,
+        deposit: 0,
+        spent: 0,
+        seq: 0,
+      };
+      document.getElementById('sim-log').innerHTML = '';
+      addLog('Initialized ML-DSA-65 wallets for Planner & Tool Provider agents.', 'ok');
+      addLog('Click <b>1. Mine Block</b> to mint initial PQP and start the agent economy.');
+      renderSim();
+    }
+    function simMine() {
+      sim.height += 1;
+      sim.plannerBal += 10_000_000;
+      const hash = '00' + randHex(14) + '...';
+      addLog(`Mined Block #${sim.height} (SHA3-256 PoW <code>${hash}</code>) &rarr; Planner credited <b>+10.000000 PQP</b>.`, 'ok');
+      renderSim();
+    }
+    function simOpenChannel() {
+      if (sim.channelOpen) {
+        addLog('Channel is already open. Stream tool calls or settle it first.', 'warn');
+        return;
+      }
+      if (sim.plannerBal < 2_000_000) {
+        addLog('INSUFFICIENT_BALANCE: Mine a block first to fund Planner with at least 2.0 PQP.', 'err');
+        return;
+      }
+      sim.plannerBal -= 2_000_000;
+      sim.height += 1;
+      sim.channelOpen = true;
+      sim.channelId = randHex(64);
+      sim.deposit = 2_000_000;
+      sim.spent = 0;
+      sim.seq = 0;
+      addLog(`Opened Channel <code>${sim.channelId.slice(0, 14)}...</code> in Block #${sim.height} (locked <b>2.000000 PQP</b>, payee-only close active).`, 'ok');
+      renderSim();
+    }
+    function simStreamCall() {
+      if (!sim.channelOpen) {
+        addLog('HTTP 402 PAYMENT_REQUIRED: Open a payment channel first to stream instant vouchers.', 'warn');
+        return;
+      }
+      const price = 5_000;
+      if (sim.spent + price > sim.deposit) {
+        addLog('CHANNEL_DEPLETED: Channel deposit exhausted — settle on-chain.', 'err');
+        return;
+      }
+      sim.seq += 1;
+      sim.spent += price;
+      const tool = TOOLS[(sim.seq - 1) % TOOLS.length];
+      const ms = (1.4 + Math.random() * 1.1).toFixed(2);
+      addLog(`HTTP 402 &rarr; <b>200 OK</b>: Verified ML-DSA-65 voucher #${sim.seq} for <code>${tool}</code> (bound <code>callHash</code>, cumulative <b>${fmt(sim.spent)}</b>) in ${ms} ms (0 block wait!).`, 'ok');
+      renderSim();
+    }
+    function simSettle() {
+      if (!sim.channelOpen || sim.seq === 0) {
+        addLog('Open a channel and stream at least 1 tool call before settling.', 'warn');
+        return;
+      }
+      const earned = sim.spent;
+      const refund = sim.deposit - earned;
+      sim.providerBal += earned;
+      sim.plannerBal += refund;
+      sim.height += 1;
+      sim.channelOpen = false;
+      addLog(`Settled ${sim.seq} off-chain calls in <b>1 on-chain tx</b> (Block #${sim.height}): Provider earned <b>+${fmt(earned)}</b>, Planner refunded <b>+${fmt(refund)}</b>. SHA3-256 Merkle proof valid.`, 'ok');
+      renderSim();
+    }
+    function simAttack() {
+      if (!sim.channelOpen || sim.seq === 0) {
+        addLog('<b>[ATTACK BLOCKED]</b> Unsigned transfer replay rejected: <code>UNSIGNED_CLAIM_REJECTED</code> — direct redemptions require payer ML-DSA signed <code>tx-claim-v1</code> + single-use invoice.', 'err');
+        return;
+      }
+      addLog(`<b>[ATTACK BLOCKED]</b> Payer attempted on-chain close with old voucher #1 &rarr; <code>UNAUTHORIZED_CLOSE</code> (only payee may settle with vouchers). Replaying voucher #${sim.seq} after restart &rarr; <code>STALE_VOUCHER</code>.`, 'err');
+    }
+
+    simReset();
+  </script>
+</body>
+</html>
