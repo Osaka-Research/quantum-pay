@@ -45,3 +45,11 @@ export {
 } from './channel.js';
 
 export { createNodeServer } from './node.js';
+
+export {
+  writeJsonAtomic,
+  writeJsonExclusive,
+  assertDistinctPaths,
+  acquireFileLock,
+  withFileLock,
+} from './storage.js';

@@ -14,8 +14,8 @@ npx quantum-pay demo
 # Generate an encrypted ML-DSA-65 AI agent wallet (0600 permissions, pq1... address)
 npx quantum-pay wallet --label planner --passphrase "your-secret-passphrase"
 
-# Start a local HTTP 402 AI Agent Payment Node (persisted voucher/tx state)
-npx quantum-pay node --port 8402 --state ./node-state.json
+# Start a persistent HTTP 402 AI Agent Payment Node (requires saved --provider wallet)
+npx quantum-pay node --port 8402 --chain ./chain.json --provider ./planner.wallet.json --passphrase "your-secret-passphrase"
 
 # Or install as a dependency
 npm install quantum-pay
@@ -33,8 +33,8 @@ Classical blockchains rely on ECDSA/Ed25519 signatures (vulnerable to quantum Sh
 2. **SHA3-256 Merkle Settlement Chain**
    - Every transaction is signed with ML-DSA, validated against strict nonces & balances, and committed into SHA3-256 Proof-of-Work blocks with domain-separated Merkle inclusion proofs.
 3. **Conditional Task Escrows (Pay-on-Verified-Output / HTLC)**
-   - A planner agent locks `PQP` against a `taskHash` + optional SHA3-256 hashlock (`secretHash`).
-   - Funds release atomically when the payer approves the result or the worker reveals the valid preimage; expired escrows refund automatically.
+   - A planner agent locks `PQP` against a `taskHash` + optional SHA3-256 hashlock (`secretHash`) until `expiresAtBlock`.
+   - Before expiry, funds release atomically when the payer approves the result or the worker reveals the valid preimage. Once expired (`block >= expiresAtBlock`), claims are blocked and the payer can reclaim locked funds via `escrow_refund`.
 4. **Instant Off-Chain Micropayment Channels**
    - Agents open a channel once on-chain, then stream hundreds of ML-DSA signed per-tool-call vouchers off-chain (~1–2 ms per call, 0 block wait) and settle the net total in a single on-chain transaction.
 5. **HTTP 402 (`Payment Required`) AI Tool Gateway Node**

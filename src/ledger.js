@@ -79,16 +79,19 @@ export function computeBlockHash(header) {
  */
 export class PQLedger {
   /**
-   * @param {{ difficulty?: number, blockReward?: number, genesisTimestamp?: string, payeeOnlyChannelCloseBlock?: number }} [options]
+   * @param {{ difficulty?: number, blockReward?: number, genesisTimestamp?: string, payeeOnlyChannelCloseBlock?: number, maxMempoolSize?: number }} [options]
    */
   constructor(options = {}) {
     this.difficulty = options.difficulty ?? 2; // leading hex zeros in SHA3-256 block hash
     this.blockReward = options.blockReward ?? 10 * QUARKS_PER_PQP; // 10 PQP per block
     this.payeeOnlyChannelCloseBlock = options.payeeOnlyChannelCloseBlock ?? 0;
+    this.maxMempoolSize = options.maxMempoolSize ?? 500;
     /** @type {object[]} */
     this.chain = [];
     /** @type {object[]} */
     this.mempool = [];
+    /** @type {object | null} */
+    this._mempoolState = null;
 
     this._resetState();
 
@@ -119,6 +122,7 @@ export class PQLedger {
     this.channels = new Map();
     /** @type {Map<string, { blockIndex: number, txIndex: number }>} */
     this.txIndex = new Map();
+    this._mempoolState = null;
   }
 
   /**
@@ -168,14 +172,16 @@ export class PQLedger {
   }
 
   /**
-   * Clone current state for dry-run validation before committing a block or admitting to mempool.
+   * Clone a state snapshot for dry-run validation.
+   *
+   * @param {object} [source=this]
    */
-  _cloneState() {
+  _cloneState(source = this) {
     return {
-      balances: new Map(this.balances),
-      nonces: new Map(this.nonces),
-      escrows: new Map([...this.escrows.entries()].map(([k, v]) => [k, structuredClone(v)])),
-      channels: new Map([...this.channels.entries()].map(([k, v]) => [k, structuredClone(v)])),
+      balances: new Map(source.balances),
+      nonces: new Map(source.nonces),
+      escrows: new Map([...source.escrows.entries()].map(([k, v]) => [k, structuredClone(v)])),
+      channels: new Map([...source.channels.entries()].map(([k, v]) => [k, structuredClone(v)])),
     };
   }
 
@@ -246,6 +252,12 @@ export class PQLedger {
         const escrow = state.escrows.get(escrowId);
         if (!escrow || escrow.status !== 'locked') {
           throw new LedgerError('ESCROW_NOT_LOCKED', `Escrow ${escrowId} is not open/locked`);
+        }
+        if (blockIndex >= escrow.expiresAtBlock) {
+          throw new LedgerError(
+            'ESCROW_EXPIRED',
+            `Escrow ${escrowId} expired at block ${escrow.expiresAtBlock} and can only be refunded by payer`,
+          );
         }
         debit(tx.from, tx.fee);
 
@@ -379,25 +391,31 @@ export class PQLedger {
   }
 
   /**
-   * Validate and admit a signed transaction into the mempool.
+   * Validate and admit a signed transaction into the mempool in O(1) time
+   * using incremental mempool state and a bounded queue cap (`maxMempoolSize`).
    *
    * @param {object} tx
    * @returns {object}
    */
   submitTransaction(tx) {
-    verifySignedTx(tx);
+    if (this.mempool.length >= this.maxMempoolSize) {
+      throw new LedgerError(
+        'MEMPOOL_FULL',
+        `Mempool capacity (${this.maxMempoolSize}) reached`,
+      );
+    }
+
+    // Apply ONLY the new tx against a clone of the incremental mempool state (O(1) ML-DSA verify)
+    const baseState = this._mempoolState ?? this;
+    const nextState = this._cloneState(baseState);
+    const nextBlockIndex = this.chain.length;
+    this._applySignedTx(nextState, tx, nextBlockIndex);
+
     if (this.txIndex.has(tx.txId) || this.mempool.some((t) => t.txId === tx.txId)) {
       throw new LedgerError('DUPLICATE_TX', `Transaction ${tx.txId} already exists`);
     }
 
-    // Dry-run entire mempool + new tx against a cloned state snapshot
-    const sim = this._cloneState();
-    const nextBlockIndex = this.chain.length;
-    for (const queued of this.mempool) {
-      this._applySignedTx(sim, queued, nextBlockIndex);
-    }
-    this._applySignedTx(sim, tx, nextBlockIndex);
-
+    this._mempoolState = nextState;
     this.mempool.push(tx);
     return tx;
   }
@@ -471,6 +489,7 @@ export class PQLedger {
       this.txIndex.set(transactions[i].txId, { blockIndex, txIndex: i });
     }
     this.mempool = [];
+    this._mempoolState = null;
 
     return block;
   }
@@ -622,8 +641,9 @@ export class PQLedger {
 
     const difficulty = options.expectedDifficulty ?? json.difficulty;
     const blockReward = options.expectedBlockReward ?? json.blockReward;
-    const payeeOnlyChannelCloseBlock =
-      options.payeeOnlyChannelCloseBlock ?? json.rules?.payeeOnlyChannelCloseBlock ?? 0;
+    // Security: do NOT let an untrusted imported chain file relax payeeOnlyChannelCloseBlock;
+    // default to strict (0) unless the operator explicitly specifies a legacy activation height.
+    const payeeOnlyChannelCloseBlock = options.payeeOnlyChannelCloseBlock ?? 0;
 
     if (
       options.expectedDifficulty !== undefined &&
@@ -649,6 +669,7 @@ export class PQLedger {
       blockReward,
       genesisTimestamp: json.chain[0]?.header?.timestamp,
       payeeOnlyChannelCloseBlock,
+      maxMempoolSize: options.maxMempoolSize,
     });
     ledger.chain = structuredClone(json.chain);
     ledger.validateChain({

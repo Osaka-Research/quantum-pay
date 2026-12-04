@@ -170,7 +170,7 @@ export function verifySignedTx(tx) {
 /**
  * Create a payer-signed redemption claim (`pq-pay/tx-claim-v1`) proving that the
  * caller controls the paying wallet of a confirmed on-chain transfer and binding
- * the payment to a specific payee, tool name, canonical arguments hash, and optional invoiceId.
+ * the payment to a specific payee, tool name, canonical arguments hash, and invoice.
  *
  * @param {object} params
  * @param {import('./wallet.js').AgentWallet} params.wallet
@@ -179,6 +179,7 @@ export function verifySignedTx(tx) {
  * @param {string} params.tool
  * @param {unknown} [params.args={}]
  * @param {string | null} [params.invoiceId=null]
+ * @param {object | null} [params.invoice=null]
  * @returns {object}
  */
 export function createTxPaymentClaim({
@@ -188,6 +189,7 @@ export function createTxPaymentClaim({
   tool,
   args = {},
   invoiceId = null,
+  invoice = null,
 }) {
   if (typeof txId !== 'string' || txId.length === 0) {
     throw new LedgerError('INVALID_TX', 'txId must be a non-empty string');
@@ -198,6 +200,7 @@ export function createTxPaymentClaim({
   if (typeof tool !== 'string' || tool.length === 0) {
     throw new LedgerError('INVALID_TOOL', 'tool must be a non-empty string');
   }
+  const resolvedInvoiceId = invoiceId ?? invoice?.invoiceId ?? null;
   const unsigned = {
     v: 'pq-pay/tx-claim-v1',
     txId,
@@ -205,7 +208,8 @@ export function createTxPaymentClaim({
     payee,
     tool,
     argsHash: sha3Hex(canonicalBytes(args)),
-    invoiceId,
+    invoiceId: resolvedInvoiceId,
+    ...(invoice ? { invoice } : {}),
     timestamp: new Date().toISOString(),
   };
   const signature = wallet.sign(canonicalBytes(unsigned));

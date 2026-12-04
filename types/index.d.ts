@@ -100,6 +100,18 @@ export function createSignedTx(params: {
   data?: Record<string, unknown>;
   memo?: string;
 }): SignedTransaction;
+export interface SignedInvoice {
+  v: 'pq-pay/invoice-v1';
+  invoiceId: string;
+  tool: string;
+  argsHash: string;
+  priceQuarks: number;
+  payTo: string;
+  issuedAt: string;
+  expiresAt: string;
+  mac: string;
+}
+
 export interface TxPaymentClaim {
   v: 'pq-pay/tx-claim-v1';
   txId: string;
@@ -108,6 +120,7 @@ export interface TxPaymentClaim {
   tool: string;
   argsHash: string;
   invoiceId: string | null;
+  invoice?: SignedInvoice;
   timestamp: string;
   signature: string;
 }
@@ -119,6 +132,7 @@ export function createTxPaymentClaim(params: {
   tool: string;
   args?: unknown;
   invoiceId?: string | null;
+  invoice?: SignedInvoice | null;
 }): TxPaymentClaim;
 
 export function verifyTxPaymentClaim(params: {
@@ -164,6 +178,7 @@ export class PQLedger {
     blockReward?: number;
     genesisTimestamp?: string;
     payeeOnlyChannelCloseBlock?: number;
+    maxMempoolSize?: number;
   });
   getLatestBlock(): Record<string, unknown>;
   getHeight(): number;
@@ -190,6 +205,7 @@ export class PQLedger {
       expectedDifficulty?: number;
       expectedBlockReward?: number;
       payeeOnlyChannelCloseBlock?: number;
+      maxMempoolSize?: number;
     },
   ): PQLedger;
 }
@@ -253,6 +269,27 @@ export function createNodeServer(params: {
   allowCustomMinerAddress?: boolean;
   chainPath?: string | null;
   statePath?: string | null;
+  providerPath?: string | null;
+  invoiceSecret?: string | null;
   minChannelSafetyBlocks?: number;
   invoiceTtlMs?: number;
 }): http.Server;
+
+export function writeJsonAtomic(filePath: string, data: unknown, options?: { mode?: number }): void;
+export function writeJsonExclusive(
+  filePath: string,
+  data: unknown,
+  options?: { mode?: number; label?: string },
+): void;
+export function assertDistinctPaths(
+  entries: Array<{ name: string; filePath: string | null | undefined }>,
+): void;
+export function acquireFileLock(
+  targetPath: string,
+  options?: { timeoutMs?: number; retryIntervalMs?: number },
+): () => void;
+export function withFileLock<T>(
+  targetPath: string,
+  fn: () => T,
+  options?: { timeoutMs?: number },
+): T;

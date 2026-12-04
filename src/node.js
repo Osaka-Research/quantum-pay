@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
 import { LedgerError, canonicalBytes, formatPQP, sha3Hex } from './crypto.js';
 import { PaymentChannelPayee } from './channel.js';
 import { TX_TYPES, verifyTxPaymentClaim } from './transaction.js';
+import { acquireFileLock, assertDistinctPaths, writeJsonAtomic } from './storage.js';
 
 function sendJson(res, status, data, headers = {}) {
   const body = JSON.stringify(data, null, 2);
@@ -34,48 +34,76 @@ async function readJsonBody(req) {
   }
 }
 
-function constantTimeTokenMatch(expected, actual) {
+function constantTimeEqual(expected, actual) {
   if (typeof expected !== 'string' || typeof actual !== 'string') return false;
   const a = crypto.createHash('sha256').update(expected).digest();
   const b = crypto.createHash('sha256').update(actual).digest();
   return crypto.timingSafeEqual(a, b);
 }
 
-function writeJsonAtomic(filePath, data, { mode } = {}) {
-  const resolved = path.resolve(filePath);
-  fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  const tmpPath = `${resolved}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  const options = mode !== undefined ? { encoding: 'utf8', mode } : { encoding: 'utf8' };
-  fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, options);
-  if (mode !== undefined) {
-    fs.chmodSync(tmpPath, mode);
+/**
+ * Derive a deterministic per-provider HMAC key for stateless HTTP 402 invoices
+ * so unpaid quotes require ZERO memory and ZERO disk writes while remaining
+ * verifiable across server restarts.
+ */
+function deriveInvoiceKey(providerWallet, explicitSecret) {
+  if (explicitSecret) {
+    return crypto.createHash('sha256').update(explicitSecret).digest();
   }
-  fs.renameSync(tmpPath, resolved);
-  if (mode !== undefined) {
-    fs.chmodSync(resolved, mode);
+  if (!providerWallet) {
+    return crypto.randomBytes(32);
   }
+  const privDer = providerWallet.privateKey.export({ type: 'pkcs8', format: 'der' });
+  try {
+    return crypto
+      .createHash('sha256')
+      .update(Buffer.concat([privDer, Buffer.from('|pq-pay/invoice-hmac-v1', 'utf8')]))
+      .digest();
+  } finally {
+    privDer.fill(0);
+  }
+}
+
+function signInvoice(invoiceBody, invoiceKey) {
+  const mac = crypto
+    .createHmac('sha256', invoiceKey)
+    .update(canonicalBytes(invoiceBody))
+    .digest('base64url');
+  return { ...invoiceBody, mac };
+}
+
+function verifyInvoice(invoice, invoiceKey) {
+  if (!invoice || invoice.v !== 'pq-pay/invoice-v1' || typeof invoice.mac !== 'string') {
+    throw new LedgerError('INVALID_INVOICE', 'Malformed or missing signed invoice');
+  }
+  const { mac, ...body } = invoice;
+  const expectedMac = crypto
+    .createHmac('sha256', invoiceKey)
+    .update(canonicalBytes(body))
+    .digest('base64url');
+  if (!constantTimeEqual(expectedMac, mac)) {
+    throw new LedgerError('INVALID_INVOICE', 'Invoice HMAC verification failed');
+  }
+  return body;
 }
 
 /**
  * Create a zero-dependency HTTP JSON RPC & HTTP 402 AI Agent Payment Gateway server.
  *
  * Security controls:
- *   - `POST /mine` is disabled by default unless `adminToken` is configured, requires
- *     `Authorization: Bearer <adminToken>`, locks mining rewards to `providerWallet`
- *     unless `allowCustomMinerAddress: true` is set, and persists `chainPath` atomically
- *     before returning success.
- *   - `POST /tx` persists `chainPath` atomically before acknowledging admission.
- *   - `POST /tool/execute` accepts either:
- *       1) Instant off-chain ML-DSA `pq-pay/voucher-v1`: must match requested `tool`,
- *          match `callHash === sha3Hex(canonicalBytes(args))`, and the channel must have
- *          at least `minChannelSafetyBlocks` remaining before `expiresAtBlock`.
- *       2) Payer-signed `pq-pay/tx-claim-v1`: proves via ML-DSA signature that the caller
- *          controls `confirmedTx.from` of an already-mined `transfer` tx paying >= price
- *          to `providerWallet`, binds `tool`, `argsHash`, and single-use `invoiceId`
- *          (when issued via HTTP 402), and rejects replayed txIds.
- *   - Two-phase validate -> execute -> commit so failed tool handlers never consume payments.
- *   - Durable `statePath` (`0600`) persists channel voucher sequences, consumed txIds, and
- *     active single-use invoices across restarts.
+ *   - Rejects conflicting storage paths (`chainPath`, `statePath`, `providerPath`) and
+ *     rejects unexpected JSON formats in an existing `statePath` before serving requests.
+ *   - Holds exclusive advisory file locks on `chainPath` and `statePath` for the lifetime
+ *     of the server (released on `server.close()`), preventing concurrent CLI overwrites.
+ *   - `POST /mine` requires constant-time `Authorization: Bearer <adminToken>` (disabled by
+ *     default), forbids custom `minerAddress` unless opted in, and persists `chainPath`
+ *     atomically before returning.
+ *   - HTTP 402 issues **stateless HMAC-signed invoices** (zero memory & zero disk writes on
+ *     unpaid traffic). Paid-in-time transfers remain redeemable even after `invoice.expiresAt`
+ *     as long as the confirming block timestamp is `<= invoice.expiresAt`.
+ *   - Channel vouchers enforce expiry safety margin (`minChannelSafetyBlocks`), strict
+ *     `tool` & `callHash` binding, two-phase validate -> execute -> commit (failed tools
+ *     never consume payment), and durable `0600` state persistence.
  *
  * @param {object} params
  * @param {import('./ledger.js').PQLedger} params.ledger
@@ -85,6 +113,8 @@ function writeJsonAtomic(filePath, data, { mode } = {}) {
  * @param {boolean} [params.allowCustomMinerAddress=false]
  * @param {string | null} [params.chainPath]
  * @param {string | null} [params.statePath]
+ * @param {string | null} [params.providerPath]
+ * @param {string | null} [params.invoiceSecret]
  * @param {number} [params.minChannelSafetyBlocks=2]
  * @param {number} [params.invoiceTtlMs=600000]
  * @returns {http.Server}
@@ -97,30 +127,62 @@ export function createNodeServer({
   allowCustomMinerAddress = false,
   chainPath = null,
   statePath = null,
+  providerPath = null,
+  invoiceSecret = null,
   minChannelSafetyBlocks = 2,
   invoiceTtlMs = 10 * 60 * 1000,
 }) {
+  // Reject overlapping paths before reading or writing any files
+  assertDistinctPaths([
+    { name: 'chainPath', filePath: chainPath },
+    { name: 'statePath', filePath: statePath },
+    { name: 'providerPath', filePath: providerPath },
+  ]);
+
+  /** @type {Array<() => void>} */
+  const lockReleasers = [];
+  const releaseAllLocks = () => {
+    while (lockReleasers.length > 0) {
+      const rel = lockReleasers.pop();
+      rel?.();
+    }
+  };
+
   /** @type {Map<string, PaymentChannelPayee>} */
   const activeReceivers = new Map();
   /** @type {Set<string>} */
   const consumedTxIds = new Set();
-  /** @type {Map<string, { invoiceId: string, tool: string, argsHash: string, priceQuarks: number, payTo: string, expiresAt: number }>} */
-  const activeInvoices = new Map();
+  /** @type {Set<string>} */
+  const consumedInvoiceIds = new Set();
   /** @type {Set<string>} */
   const inFlightKeys = new Set();
 
-  // Restore persisted channel voucher sequences, consumed txIds, and open invoices on startup
-  if (statePath && fs.existsSync(statePath)) {
-    const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    if (saved?.v === 'pq-pay/node-state-v1') {
+  try {
+    if (chainPath) lockReleasers.push(acquireFileLock(chainPath));
+    if (statePath) lockReleasers.push(acquireFileLock(statePath));
+
+    // Strictly validate existing statePath BEFORE serving requests (never silently clobber another file!)
+    if (statePath && fs.existsSync(statePath)) {
+      let saved;
+      try {
+        saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      } catch {
+        throw new LedgerError(
+          'INVALID_STATE_FILE',
+          `Existing state file "${statePath}" is not valid JSON; refusing to overwrite`,
+        );
+      }
+      if (!saved || saved.v !== 'pq-pay/node-state-v1') {
+        throw new LedgerError(
+          'INVALID_STATE_FILE',
+          `Existing file "${statePath}" has unexpected format (v=${saved?.v ?? 'none'}); refusing to overwrite`,
+        );
+      }
       for (const txId of saved.consumedTxIds ?? []) {
         if (typeof txId === 'string') consumedTxIds.add(txId);
       }
-      const now = Date.now();
-      for (const inv of Object.values(saved.invoices ?? {})) {
-        if (inv && typeof inv.invoiceId === 'string' && inv.expiresAt > now) {
-          activeInvoices.set(inv.invoiceId, inv);
-        }
+      for (const invId of saved.consumedInvoiceIds ?? []) {
+        if (typeof invId === 'string') consumedInvoiceIds.add(invId);
       }
       if (providerWallet && saved.channels && typeof saved.channels === 'object') {
         for (const [channelId, chState] of Object.entries(saved.channels)) {
@@ -134,23 +196,20 @@ export function createNodeServer({
         }
       }
     }
+  } catch (err) {
+    releaseAllLocks();
+    throw err;
   }
+
+  const invoiceKey = deriveInvoiceKey(providerWallet, invoiceSecret);
 
   function persistChain() {
     if (!chainPath) return;
     writeJsonAtomic(chainPath, ledger.toJSON());
   }
 
-  function pruneExpiredInvoices() {
-    const now = Date.now();
-    for (const [id, inv] of activeInvoices) {
-      if (inv.expiresAt <= now) activeInvoices.delete(id);
-    }
-  }
-
   function persistState() {
     if (!statePath) return;
-    pruneExpiredInvoices();
     const channels = {};
     for (const [channelId, receiver] of activeReceivers.entries()) {
       channels[channelId] = receiver.exportState();
@@ -161,7 +220,7 @@ export function createNodeServer({
         v: 'pq-pay/node-state-v1',
         channels,
         consumedTxIds: [...consumedTxIds],
-        invoices: Object.fromEntries(activeInvoices),
+        consumedInvoiceIds: [...consumedInvoiceIds],
       },
       { mode: 0o600 },
     );
@@ -186,7 +245,7 @@ export function createNodeServer({
     ...tools,
   };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const method = req.method ?? 'GET';
@@ -257,7 +316,7 @@ export function createNodeServer({
           typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
             ? authHeader.slice('Bearer '.length)
             : null;
-        if (!providedToken || !constantTimeTokenMatch(adminToken, providedToken)) {
+        if (!providedToken || !constantTimeEqual(adminToken, providedToken)) {
           return sendJson(res, 401, {
             error: 'UNAUTHORIZED',
             message: 'Valid Authorization: Bearer <adminToken> header is required to mine',
@@ -311,18 +370,22 @@ export function createNodeServer({
         const requestArgsHash = sha3Hex(canonicalBytes(toolArgs));
         const paymentHeader = req.headers['x-pq-payment'];
         if (!paymentHeader || typeof paymentHeader !== 'string') {
-          pruneExpiredInvoices();
+          // Stateless HMAC-signed invoice: O(1) CPU, 0 memory, 0 disk writes on unpaid traffic
+          const now = Date.now();
           const invoiceId = crypto.randomUUID();
-          const invoice = {
-            invoiceId,
-            tool: toolName,
-            argsHash: requestArgsHash,
-            priceQuarks: toolSpec.priceQuarks,
-            payTo: providerWallet.address,
-            expiresAt: Date.now() + invoiceTtlMs,
-          };
-          activeInvoices.set(invoiceId, invoice);
-          persistState();
+          const invoice = signInvoice(
+            {
+              v: 'pq-pay/invoice-v1',
+              invoiceId,
+              tool: toolName,
+              argsHash: requestArgsHash,
+              priceQuarks: toolSpec.priceQuarks,
+              payTo: providerWallet.address,
+              issuedAt: new Date(now).toISOString(),
+              expiresAt: new Date(now + invoiceTtlMs).toISOString(),
+            },
+            invoiceKey,
+          );
 
           return sendJson(
             res,
@@ -330,13 +393,14 @@ export function createNodeServer({
             {
               error: 'PAYMENT_REQUIRED',
               invoiceId,
+              invoice,
               memo: `invoice:${invoiceId}`,
               tool: toolName,
               argsHash: requestArgsHash,
               priceQuarks: toolSpec.priceQuarks,
               priceFormatted: formatPQP(toolSpec.priceQuarks),
               payTo: providerWallet.address,
-              expiresAt: new Date(invoice.expiresAt).toISOString(),
+              expiresAt: invoice.expiresAt,
               accepts: ['pq-pay/voucher-v1', 'pq-pay/tx-claim-v1'],
               header: 'X-PQ-Payment (base64url JSON)',
             },
@@ -364,7 +428,6 @@ export function createNodeServer({
           if (!channel || channel.status !== 'open') {
             throw new LedgerError('CHANNEL_NOT_OPEN', `Channel ${payment.channelId} is not open`);
           }
-          // Reject expired or near-expiry channels so payer cannot race a timeout refund
           const currentHeight = ledger.getHeight();
           if (currentHeight + minChannelSafetyBlocks >= channel.expiresAtBlock) {
             throw new LedgerError(
@@ -372,7 +435,6 @@ export function createNodeServer({
               `Channel ${payment.channelId} expires at block ${channel.expiresAtBlock} (current height ${currentHeight}, safety window ${minChannelSafetyBlocks} blocks)`,
             );
           }
-          // Bind signed voucher fields strictly to this tool & request arguments
           if (payment.tool !== toolName) {
             throw new LedgerError(
               'VOUCHER_TOOL_MISMATCH',
@@ -408,7 +470,6 @@ export function createNodeServer({
             return { mode: 'channel_voucher', channelId: payment.channelId, ...accepted };
           };
         } else if (payment.v === 'pq-pay/tx-claim-v1') {
-          pruneExpiredInvoices();
           const txId = payment.txId;
           if (typeof txId !== 'string' || txId.length === 0) {
             throw new LedgerError('INVALID_CLAIM', 'Payment claim is missing txId');
@@ -420,41 +481,67 @@ export function createNodeServer({
             );
           }
 
-          // Require single-use invoice issued by this gateway
-          const invoiceId = payment.invoiceId;
-          const invoice = typeof invoiceId === 'string' ? activeInvoices.get(invoiceId) : null;
-          if (!invoice) {
+          // Verify stateless HMAC-signed invoice from HTTP 402
+          const verifiedInvoice = verifyInvoice(payment.invoice, invoiceKey);
+          const invoiceId = verifiedInvoice.invoiceId;
+          if (payment.invoiceId !== invoiceId) {
+            throw new LedgerError('INVOICE_MISMATCH', 'Claim invoiceId does not match signed invoice');
+          }
+          if (consumedInvoiceIds.has(invoiceId)) {
             throw new LedgerError(
-              'INVALID_INVOICE',
-              'Direct transfer redemption requires a valid, unexpired single-use invoiceId from HTTP 402',
+              'INVOICE_ALREADY_USED',
+              `Invoice ${invoiceId} was already redeemed`,
             );
           }
-          if (invoice.tool !== toolName || invoice.argsHash !== requestArgsHash) {
+          if (
+            verifiedInvoice.payTo !== providerWallet.address ||
+            verifiedInvoice.tool !== toolName ||
+            verifiedInvoice.argsHash !== requestArgsHash
+          ) {
             throw new LedgerError(
               'INVOICE_MISMATCH',
-              'Invoice does not match requested tool or arguments',
+              'Signed invoice does not match requested tool, arguments, or provider',
             );
           }
 
           const loc = ledger.txIndex.get(txId);
           if (!loc) {
+            // If unconfirmed and invoice already expired, reject clearly
+            if (Date.now() > Date.parse(verifiedInvoice.expiresAt)) {
+              throw new LedgerError('INVOICE_EXPIRED', `Invoice ${invoiceId} expired before confirmation`);
+            }
             return sendJson(res, 402, {
               error: 'PAYMENT_UNCONFIRMED',
               message: `Transaction ${txId} is not confirmed on-chain yet. Mine/confirm it first or use an instant channel_voucher.`,
             });
           }
 
-          const confirmedTx = ledger.chain[loc.blockIndex].transactions[loc.txIndex];
+          const confirmedBlock = ledger.chain[loc.blockIndex];
+          const confirmedTx = confirmedBlock.transactions[loc.txIndex];
+
+          // Honor payments that confirmed on-chain BEFORE invoice.expiresAt even if redeemed later!
+          const blockMs = Date.parse(confirmedBlock.header.timestamp);
+          const invoiceExpiresMs = Date.parse(verifiedInvoice.expiresAt);
+          if (!Number.isFinite(blockMs) || blockMs > invoiceExpiresMs) {
+            throw new LedgerError(
+              'INVOICE_EXPIRED',
+              `Payment confirmed at ${confirmedBlock.header.timestamp}, after invoice expiry ${verifiedInvoice.expiresAt}`,
+            );
+          }
+
           if (confirmedTx.type !== TX_TYPES.TRANSFER) {
             throw new LedgerError(
               'INVALID_PAYMENT_TYPE',
               `Confirmed transaction ${txId} has type "${confirmedTx.type}", expected "${TX_TYPES.TRANSFER}"`,
             );
           }
-          if (confirmedTx.to !== providerWallet.address || confirmedTx.amount < invoice.priceQuarks) {
+          if (
+            confirmedTx.to !== providerWallet.address ||
+            confirmedTx.amount < verifiedInvoice.priceQuarks
+          ) {
             throw new LedgerError(
               'INSUFFICIENT_PAYMENT',
-              `Confirmed transfer must pay at least ${invoice.priceQuarks} quarks to ${providerWallet.address}`,
+              `Confirmed transfer must pay at least ${verifiedInvoice.priceQuarks} quarks to ${providerWallet.address}`,
             );
           }
           if (confirmedTx.memo !== `invoice:${invoiceId}`) {
@@ -464,7 +551,6 @@ export function createNodeServer({
             );
           }
 
-          // Cryptographically verify that the caller controls confirmedTx.from and signed this request
           verifyTxPaymentClaim({
             claim: payment,
             confirmedTx,
@@ -483,7 +569,7 @@ export function createNodeServer({
 
           commitPayment = () => {
             consumedTxIds.add(txId);
-            activeInvoices.delete(invoiceId);
+            consumedInvoiceIds.add(invoiceId);
             persistState();
             return {
               mode: 'confirmed_transfer_claim',
@@ -496,7 +582,7 @@ export function createNodeServer({
         } else if (payment.v === 'pq-pay/tx-v1') {
           throw new LedgerError(
             'UNSIGNED_CLAIM_REJECTED',
-            'Raw transactions cannot redeem a tool call directly; send a payer-signed pq-pay/tx-claim-v1 bound to an HTTP 402 invoiceId.',
+            'Raw transactions cannot redeem a tool call directly; send a payer-signed pq-pay/tx-claim-v1 bound to an HTTP 402 invoice.',
           );
         } else {
           throw new LedgerError('UNSUPPORTED_PAYMENT', 'Unsupported X-PQ-Payment payload');
@@ -532,4 +618,7 @@ export function createNodeServer({
       });
     }
   });
+
+  server.on('close', releaseAllLocks);
+  return server;
 }
